@@ -35,6 +35,8 @@ final class ClearDeskViewModel {
 
     var items: [DeskItem] = []
     var searchableItems: [DeskItem] = []
+    var folderStack: [URL] = []
+    var currentFolderItems: [DeskItem] = []
     var selectedSection: SidebarSection = .all
     var selectedItemID: DeskItem.ID?
     var searchText: String = ""
@@ -63,8 +65,26 @@ final class ClearDeskViewModel {
         items.filter { $0.location == .desktop && !$0.isPinned && !$0.isSettling }.count
     }
 
+    var currentFolderURL: URL? {
+        folderStack.last
+    }
+
+    var isInsideFolder: Bool {
+        !folderStack.isEmpty
+    }
+
+    var navigationTitleText: String {
+        if let folder = currentFolderURL, !isSearching {
+            return folder.lastPathComponent
+        }
+        return selectedSection.rawValue
+    }
+
     var selectedItem: DeskItem? {
         guard let selectedItemID else { return nil }
+        if isInsideFolder && !isSearching {
+            return currentFolderItems.first { $0.id == selectedItemID }
+        }
         return filteredItems.first { $0.id == selectedItemID }
             ?? items.first { $0.id == selectedItemID }
     }
@@ -110,8 +130,24 @@ final class ClearDeskViewModel {
         let currentSettling = settlingNames
         items = engine.listItems(settlingNames: currentSettling)
         canUndo = engine.canUndo
+
+        // Refresh currently opened folder contents (or step back if folder was moved/deleted)
+        while let activeFolder = folderStack.last {
+            if let contents = try? engine.listContents(ofFolder: activeFolder) {
+                currentFolderItems = contents
+                break
+            } else {
+                folderStack.removeLast()
+                currentFolderItems = []
+            }
+        }
+        if folderStack.isEmpty {
+            currentFolderItems = []
+        }
+
         if let selectedItemID,
            !items.contains(where: { $0.id == selectedItemID }),
+           !currentFolderItems.contains(where: { $0.id == selectedItemID }),
            !searchableItems.contains(where: { $0.id == selectedItemID }) {
             self.selectedItemID = nil
         }
@@ -161,12 +197,20 @@ final class ClearDeskViewModel {
 
     func availableTargetFolders(for item: DeskItem) -> [DeskItem] {
         let sourceParentPath = item.url.deletingLastPathComponent().standardizedFileURL.path
-        return items.filter { candidate in
-            candidate.kind == .folder
-                && !candidate.isPackage
-                && candidate.id != item.id
-                && candidate.url.standardizedFileURL.path != sourceParentPath
+        var combined: [DeskItem] = []
+        var seen: Set<String> = []
+        for candidate in (currentFolderItems + items) {
+            guard candidate.kind == .folder,
+                  !candidate.isPackage,
+                  candidate.id != item.id,
+                  candidate.url.standardizedFileURL.path != sourceParentPath,
+                  !seen.contains(candidate.id) else {
+                continue
+            }
+            seen.insert(candidate.id)
+            combined.append(candidate)
         }
+        return combined
     }
 
     func moveItem(_ item: DeskItem, into folder: DeskItem) {
@@ -245,7 +289,79 @@ final class ClearDeskViewModel {
     }
 
     func openItem(_ item: DeskItem) {
-        NSWorkspace.shared.open(item.url)
+        if item.kind == .folder && !item.isPackage {
+            enterFolder(item.url)
+        } else {
+            NSWorkspace.shared.open(item.url)
+        }
+    }
+
+    func enterFolder(_ folderURL: URL) {
+        let standardized = folderURL.standardizedFileURL
+        do {
+            let contents = try engine.listContents(ofFolder: standardized)
+            searchText = ""
+            selectedItemID = nil
+            folderStack = buildBreadcrumbStack(for: standardized)
+            currentFolderItems = contents
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func navigateBack() {
+        guard !folderStack.isEmpty else { return }
+        folderStack.removeLast()
+        selectedItemID = nil
+        if let parent = folderStack.last {
+            currentFolderItems = (try? engine.listContents(ofFolder: parent)) ?? []
+        } else {
+            currentFolderItems = []
+        }
+    }
+
+    func navigateToBreadcrumb(index: Int) {
+        if index < 0 {
+            exitFolderNavigation()
+            return
+        }
+        guard index < folderStack.count else { return }
+        folderStack = Array(folderStack.prefix(index + 1))
+        selectedItemID = nil
+        if let target = folderStack.last {
+            currentFolderItems = (try? engine.listContents(ofFolder: target)) ?? []
+        }
+    }
+
+    func exitFolderNavigation() {
+        folderStack.removeAll()
+        currentFolderItems = []
+        selectedItemID = nil
+    }
+
+    private func buildBreadcrumbStack(for folderURL: URL) -> [URL] {
+        let targetPath = folderURL.standardizedFileURL.path
+        let desktopPath = engine.desktopURL.standardizedFileURL.path
+        let vaultPath = engine.vaultURL.standardizedFileURL.path
+
+        let baseRoot: URL
+        if targetPath.hasPrefix(desktopPath + "/") {
+            baseRoot = engine.desktopURL
+        } else if targetPath.hasPrefix(vaultPath + "/") {
+            baseRoot = engine.vaultURL
+        } else {
+            return [folderURL]
+        }
+
+        let relPath = String(targetPath.dropFirst(baseRoot.path.count + 1))
+        let components = relPath.split(separator: "/").map(String.init)
+        var stack: [URL] = []
+        var cursor = baseRoot
+        for comp in components {
+            cursor = cursor.appendingPathComponent(comp)
+            stack.append(cursor.standardizedFileURL)
+        }
+        return stack
     }
 
     func revealInFinder(_ item: DeskItem) {

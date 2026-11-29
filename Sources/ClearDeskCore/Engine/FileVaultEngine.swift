@@ -107,6 +107,39 @@ public final class FileVaultEngine: @unchecked Sendable {
         return SearchEngine.search(query, in: index)
     }
 
+    /// Lists direct contents of an authorized folder inside Desktop or Vault for in-app navigation.
+    public func listContents(ofFolder folderURL: URL) throws -> [DeskItem] {
+        let standardized = folderURL.standardizedFileURL
+        let root = try pathGuard.validateContainedInAuthorizedRoots(standardized, fileManager: fileManager)
+
+        let values = try standardized.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isPackage != true, values.isSymbolicLink != true else {
+            throw PathGuardError.invalidDestination("Target is not a browsable folder.")
+        }
+
+        let location: DeskLocation = (root.path == desktopURL.path) ? .desktop : .vault
+        let rootPath = root.standardizedFileURL.path
+        let folderPath = standardized.path
+        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        let relativeParent: String? = folderPath.hasPrefix(rootPrefix)
+            ? String(folderPath.dropFirst(rootPrefix.count))
+            : standardized.lastPathComponent
+
+        let items = scanDirectory(
+            standardized,
+            location: location,
+            pinnedNames: [],
+            settlingNames: [],
+            relativeParentPath: relativeParent
+        )
+        return items.sorted { lhs, rhs in
+            if (lhs.kind == .folder) != (rhs.kind == .folder) {
+                return lhs.kind == .folder
+            }
+            return lhs.modifiedAt > rhs.modifiedAt
+        }
+    }
+
     /// Moves all settled, unpinned, non-transient Desktop items into the Vault atomically.
     @discardableResult
     public func sweepDesktop(settlingNames: Set<String> = []) throws -> SweepBatch {
@@ -250,7 +283,8 @@ public final class FileVaultEngine: @unchecked Sendable {
         _ root: URL,
         location: DeskLocation,
         pinnedNames: Set<String>,
-        settlingNames: Set<String>
+        settlingNames: Set<String>,
+        relativeParentPath: String? = nil
     ) -> [DeskItem] {
         let keys: [URLResourceKey] = [
             .isDirectoryKey,
@@ -291,9 +325,10 @@ public final class FileVaultEngine: @unchecked Sendable {
                 location: location,
                 byteSize: size,
                 modifiedAt: modified,
-                isPinned: location == .desktop && pinnedNames.contains(name),
-                isSettling: location == .desktop && settlingNames.contains(name),
-                isPackage: isPkg
+                isPinned: location == .desktop && relativeParentPath == nil && pinnedNames.contains(name),
+                isSettling: location == .desktop && relativeParentPath == nil && settlingNames.contains(name),
+                isPackage: isPkg,
+                relativeParentPath: relativeParentPath
             )
         }
     }

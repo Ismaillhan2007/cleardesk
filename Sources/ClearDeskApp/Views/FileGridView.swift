@@ -16,20 +16,30 @@ struct FileGridView: View {
                     sectionBlock(
                         title: "Search Results",
                         emptyText: "No matching files or folders",
-                        items: viewModel.filteredItems
+                        items: viewModel.filteredItems,
+                        showParentSubtitle: true
+                    )
+                } else if viewModel.isInsideFolder {
+                    breadcrumbBar
+                    sectionBlock(
+                        title: viewModel.navigationTitleText,
+                        emptyText: "This folder is empty",
+                        items: viewModel.currentFolderItems,
+                        showParentSubtitle: false
                     )
                 } else if viewModel.selectedSection == .all {
                     let desktopItems = viewModel.filteredItems.filter { $0.location == .desktop }
                     let vaultItems = viewModel.filteredItems.filter { $0.location == .vault }
 
-                    sectionBlock(title: "On Desktop", emptyText: "Desktop is clean", items: desktopItems)
+                    sectionBlock(title: "On Desktop", emptyText: "Desktop is clean", items: desktopItems, showParentSubtitle: false)
                     Divider()
-                    sectionBlock(title: "In Vault", emptyText: "Swept items appear here", items: vaultItems)
+                    sectionBlock(title: "In Vault", emptyText: "Swept items appear here", items: vaultItems, showParentSubtitle: false)
                 } else {
                     sectionBlock(
                         title: viewModel.selectedSection.rawValue,
                         emptyText: "No items",
-                        items: viewModel.filteredItems
+                        items: viewModel.filteredItems,
+                        showParentSubtitle: false
                     )
                 }
             }
@@ -55,8 +65,34 @@ struct FileGridView: View {
         }
     }
 
+    private var breadcrumbBar: some View {
+        HStack(spacing: 6) {
+            Button(viewModel.selectedSection.rawValue) {
+                viewModel.navigateToBreadcrumb(index: -1)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+
+            ForEach(Array(viewModel.folderStack.enumerated()), id: \.offset) { idx, folderURL in
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+
+                let isLast = (idx == viewModel.folderStack.count - 1)
+                Button(folderURL.lastPathComponent) {
+                    viewModel.navigateToBreadcrumb(index: idx)
+                }
+                .buttonStyle(.plain)
+                .fontWeight(isLast ? .medium : .regular)
+                .foregroundStyle(isLast ? .primary : .secondary)
+            }
+            Spacer()
+        }
+        .font(.callout)
+    }
+
     @ViewBuilder
-    private func sectionBlock(title: String, emptyText: String, items: [DeskItem]) -> some View {
+    private func sectionBlock(title: String, emptyText: String, items: [DeskItem], showParentSubtitle: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(title)
@@ -88,6 +124,7 @@ struct FileGridView: View {
                         DeskItemTile(
                             item: item,
                             isSelected: viewModel.selectedItemID == item.id,
+                            showParentSubtitle: showParentSubtitle,
                             targetFolders: viewModel.availableTargetFolders(for: item),
                             onSelect: { viewModel.selectedItemID = item.id },
                             onOpen: { viewModel.openItem(item) },
@@ -110,6 +147,7 @@ struct FileGridView: View {
 private struct DeskItemTile: View {
     let item: DeskItem
     let isSelected: Bool
+    let showParentSubtitle: Bool
     let targetFolders: [DeskItem]
     let onSelect: () -> Void
     let onOpen: () -> Void
@@ -236,7 +274,7 @@ private struct DeskItemTile: View {
         if item.isSettling {
             return "Syncing…"
         }
-        if let parent = item.relativeParentPath {
+        if showParentSubtitle, let parent = item.relativeParentPath {
             return "in \(parent)"
         }
         return item.formattedSize

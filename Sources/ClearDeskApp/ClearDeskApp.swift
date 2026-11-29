@@ -52,9 +52,21 @@ private struct MainContentView: View {
         } detail: {
             ZStack(alignment: .bottom) {
                 FileGridView(viewModel: viewModel)
-                    .navigationTitle(viewModel.selectedSection.rawValue)
+                    .navigationTitle(viewModel.navigationTitleText)
                     .searchable(text: $viewModel.searchText, placement: .toolbar, prompt: "Search")
                     .toolbar {
+                        if viewModel.isInsideFolder && !viewModel.isSearching {
+                            ToolbarItem(placement: .navigation) {
+                                Button {
+                                    viewModel.navigateBack()
+                                } label: {
+                                    Label("Back", systemImage: "chevron.left")
+                                }
+                                .keyboardShortcut("[", modifiers: .command)
+                                .help("Go Back (⌘[)")
+                            }
+                        }
+
                         ToolbarItem(placement: .primaryAction) {
                             Button {
                                 viewModel.sweepDesktop()
@@ -90,6 +102,9 @@ private struct MainContentView: View {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: viewModel.hudMessage)
+        }
+        .onChange(of: viewModel.selectedSection) { _, _ in
+            viewModel.exitFolderNavigation()
         }
         .alert(
             "ClearDesk",

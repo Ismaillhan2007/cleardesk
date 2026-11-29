@@ -231,4 +231,37 @@ struct ClearDeskCoreTests {
         #expect(throws: PathGuardError.self) { try env.engine.deleteItem(env.vault) }
         #expect(FileManager.default.fileExists(atPath: outside.path))
     }
+
+    @Test("In-app folder browsing lists contents safely and blocks unauthorized folders")
+    func inAppFolderBrowsingAndSecurityBoundaries() throws {
+        let env = try makeIsolatedEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.tempRoot) }
+
+        let parentFolder = env.vault.appendingPathComponent("Work")
+        let subFolder = parentFolder.appendingPathComponent("Q4")
+        try FileManager.default.createDirectory(at: subFolder, withIntermediateDirectories: true)
+        try Data("doc".utf8).write(to: parentFolder.appendingPathComponent("Brief.pdf"))
+        try Data("nested".utf8).write(to: subFolder.appendingPathComponent("Budget.pdf"))
+
+        let topContents = try env.engine.listContents(ofFolder: parentFolder)
+        #expect(topContents.count == 2)
+        #expect(topContents.first?.name == "Q4")
+        #expect(topContents.first?.kind == .folder)
+        #expect(topContents.last?.name == "Brief.pdf")
+        #expect(topContents.last?.relativeParentPath == "Work")
+
+        let nestedContents = try env.engine.listContents(ofFolder: subFolder)
+        #expect(nestedContents.count == 1)
+        #expect(nestedContents.first?.name == "Budget.pdf")
+        #expect(nestedContents.first?.relativeParentPath == "Work/Q4")
+
+        // Unauthorized outside folder & symlink escape must be blocked
+        let outsideDir = env.tempRoot.appendingPathComponent("Outside")
+        try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+        #expect(throws: PathGuardError.self) { try env.engine.listContents(ofFolder: outsideDir) }
+
+        let escapeLink = env.desktop.appendingPathComponent("BadLink")
+        try FileManager.default.createSymbolicLink(at: escapeLink, withDestinationURL: outsideDir)
+        #expect(throws: PathGuardError.self) { try env.engine.listContents(ofFolder: escapeLink) }
+    }
 }
