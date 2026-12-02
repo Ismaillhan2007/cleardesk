@@ -264,4 +264,49 @@ struct ClearDeskCoreTests {
         try FileManager.default.createSymbolicLink(at: escapeLink, withDestinationURL: outsideDir)
         #expect(throws: PathGuardError.self) { try env.engine.listContents(ofFolder: escapeLink) }
     }
+
+    @Test("Batch move into folder supports multiple files and 1-click Undo")
+    func batchMoveIntoFolderAndUndo() throws {
+        let env = try makeIsolatedEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.tempRoot) }
+
+        let target = try env.engine.createFolder(named: "CPP", in: env.vault)
+        let f1 = env.desktop.appendingPathComponent("lab1.cpp")
+        let f2 = env.desktop.appendingPathComponent("lab2.cpp")
+        let f3 = env.desktop.appendingPathComponent("lab3.cpp")
+        try Data("1".utf8).write(to: f1)
+        try Data("2".utf8).write(to: f2)
+        try Data("3".utf8).write(to: f3)
+
+        let batch = try env.engine.moveItems([f1, f2, f3], intoFolder: target)
+        #expect(batch.moves.count == 3)
+        #expect(FileManager.default.fileExists(atPath: target.appendingPathComponent("lab1.cpp").path))
+        #expect(FileManager.default.fileExists(atPath: target.appendingPathComponent("lab2.cpp").path))
+        #expect(FileManager.default.fileExists(atPath: target.appendingPathComponent("lab3.cpp").path))
+
+        let undone = try env.engine.undoLastSweep()
+        #expect(undone == 3)
+        #expect(FileManager.default.fileExists(atPath: f1.path))
+        #expect(FileManager.default.fileExists(atPath: f2.path))
+        #expect(FileManager.default.fileExists(atPath: f3.path))
+    }
+
+    @Test("Create folder and rename are collision-safe and enforce PathGuard")
+    func createFolderAndRenameSafety() throws {
+        let env = try makeIsolatedEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.tempRoot) }
+
+        let first = try env.engine.createFolder(named: "Notes", in: env.vault)
+        let second = try env.engine.createFolder(named: "Notes", in: env.vault)
+        #expect(first.lastPathComponent == "Notes")
+        #expect(second.lastPathComponent == "Notes (2)")
+
+        let renamed = try env.engine.renameItem(at: second, to: "Archive")
+        #expect(renamed.lastPathComponent == "Archive")
+        #expect(FileManager.default.fileExists(atPath: renamed.path))
+
+        #expect(throws: PathGuardError.self) {
+            try env.engine.renameItem(at: renamed, to: "../escape")
+        }
+    }
 }

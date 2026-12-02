@@ -24,9 +24,12 @@ struct ClearDeskApp: App {
                 .disabled(viewModel.sweepableDesktopCount == 0)
 
                 if viewModel.canUndo {
-                    Button("Undo Last Sweep") {
+                    Button("Undo Last Move") {
                         viewModel.undoLastSweep()
                     }
+                }
+                Button("Show DesktopVault in Finder") {
+                    viewModel.revealVaultInFinder()
                 }
                 Divider()
                 Button("Quit ClearDesk") {
@@ -39,6 +42,31 @@ struct ClearDeskApp: App {
                 "ClearDesk",
                 systemImage: viewModel.desktopCount == 0 ? "checkmark.circle" : "menubar.dock.rectangle"
             )
+        }
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("New Folder") {
+                    viewModel.beginNewFolder()
+                }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+
+                Button("Select All") {
+                    viewModel.selectAllVisible()
+                }
+                .keyboardShortcut("a", modifiers: .command)
+
+                Button("Undo Last Move") {
+                    viewModel.undoLastSweep()
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(!viewModel.canUndo)
+
+                Divider()
+
+                Button("Show DesktopVault in Finder") {
+                    viewModel.revealVaultInFinder()
+                }
+            }
         }
     }
 }
@@ -105,6 +133,22 @@ private struct MainContentView: View {
         }
         .onChange(of: viewModel.selectedSection) { _, _ in
             viewModel.exitFolderNavigation()
+        }
+        .alert("New Folder", isPresented: $viewModel.isCreatingFolder) {
+            TextField("Folder name", text: $viewModel.newFolderDraft)
+            Button("Create") { viewModel.commitNewFolder() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert(
+            "Rename",
+            isPresented: Binding(
+                get: { viewModel.itemBeingRenamed != nil },
+                set: { if !$0 { viewModel.itemBeingRenamed = nil } }
+            )
+        ) {
+            TextField("New name", text: $viewModel.renameDraft)
+            Button("Rename") { viewModel.commitRename() }
+            Button("Cancel", role: .cancel) {}
         }
         .alert(
             "ClearDesk",

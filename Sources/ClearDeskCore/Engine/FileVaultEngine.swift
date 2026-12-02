@@ -232,7 +232,113 @@ public final class FileVaultEngine: @unchecked Sendable {
         try fileManager.trashItem(at: standardized, resultingItemURL: nil)
     }
 
-    /// Reverses the most recent sweep batch back to Desktop using collision-safe naming.
+    /// Moves multiple files/folders into a target folder atomically and logs a batch for 1-click Undo.
+    @discardableResult
+    public func moveItems(_ sourceURLs: [URL], intoFolder destinationFolderURL: URL) throws -> SweepBatch {
+        var records: [MoveRecord] = []
+        for url in sourceURLs {
+            do {
+                let record = try moveItem(url, intoFolder: destinationFolderURL)
+                records.append(record)
+            } catch PathGuardError.invalidDestination, PathGuardError.ignoredTransientFile {
+                continue
+            }
+        }
+        let batch = SweepBatch(moves: records)
+        if !records.isEmpty {
+            try transactionLog.appendBatch(batch)
+        }
+        return batch
+    }
+
+    /// Safely moves multiple items inside Desktop or Vault to the native macOS Trash.
+    @discardableResult
+    public func deleteItems(_ itemURLs: [URL]) throws -> Int {
+        var deleted = 0
+        for url in itemURLs {
+            try deleteItem(url)
+            deleted += 1
+        }
+        return deleted
+    }
+
+    /// Moves multiple Desktop items into Vault as a single undoable batch.
+    @discardableResult
+    public func moveItemsToVault(_ itemURLs: [URL]) throws -> SweepBatch {
+        var records: [MoveRecord] = []
+        for url in itemURLs {
+            let record = try moveFile(url, from: desktopURL, to: vaultURL)
+            records.append(record)
+        }
+        let batch = SweepBatch(moves: records)
+        if !records.isEmpty {
+            try transactionLog.appendBatch(batch)
+        }
+        return batch
+    }
+
+    /// Restores multiple Vault items back to Desktop.
+    @discardableResult
+    public func restoreItemsToDesktop(_ itemURLs: [URL]) throws -> Int {
+        var restored = 0
+        for url in itemURLs {
+            _ = try moveFile(url, from: vaultURL, to: desktopURL)
+            restored += 1
+        }
+        return restored
+    }
+
+    /// Creates a collision-safe new folder inside Desktop, Vault, or an authorized subfolder.
+    @discardableResult
+    public func createFolder(named name: String, in parentFolderURL: URL) throws -> URL {
+        let standardizedParent = parentFolderURL.standardizedFileURL
+        let desktopPath = desktopURL.resolvingSymlinksInPath().path
+        let vaultPath = vaultURL.resolvingSymlinksInPath().path
+        let resolvedParent = standardizedParent.resolvingSymlinksInPath().path
+
+        if resolvedParent != desktopPath && resolvedParent != vaultPath {
+            _ = try pathGuard.validateContainedInAuthorizedRoots(standardizedParent, fileManager: fileManager)
+        }
+
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        try pathGuard.validateFileName(trimmed)
+
+        let destination = try pathGuard.safeDestinationURL(
+            forName: trimmed,
+            in: standardizedParent,
+            fileManager: fileManager
+        )
+        try fileManager.createDirectory(at: destination, withIntermediateDirectories: false)
+        return destination
+    }
+
+    /// Safely renames a file or folder inside Desktop or Vault without overwriting existing items.
+    @discardableResult
+    public func renameItem(at itemURL: URL, to newName: String) throws -> URL {
+        let standardized = itemURL.standardizedFileURL
+        guard fileManager.fileExists(atPath: standardized.path) else {
+            throw PathGuardError.sourceDoesNotExist(standardized.path)
+        }
+        _ = try pathGuard.validateContainedInAuthorizedRoots(standardized, fileManager: fileManager)
+
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        try pathGuard.validateFileName(trimmed)
+
+        if standardized.lastPathComponent == trimmed {
+            return standardized
+        }
+
+        let parentDir = standardized.deletingLastPathComponent()
+        let destination = try pathGuard.safeDestinationURL(
+            forName: trimmed,
+            in: parentDir,
+            fileManager: fileManager
+        )
+        try fileManager.moveItem(at: standardized, to: destination)
+        return destination
+    }
+
+    /// Reverses the most recent sweep or batch move back to its original folder using collision-safe naming.
     @discardableResult
     public func undoLastSweep() throws -> Int {
         guard let batch = try transactionLog.popLastBatch() else {
@@ -243,13 +349,16 @@ public final class FileVaultEngine: @unchecked Sendable {
         for record in batch.moves.reversed() {
             let currentURL = URL(fileURLWithPath: record.destinationPath)
             guard fileManager.fileExists(atPath: currentURL.path) else { continue }
-            let originalName = URL(fileURLWithPath: record.sourcePath).lastPathComponent
+            let originalURL = URL(fileURLWithPath: record.sourcePath)
+            let originalParent = originalURL.deletingLastPathComponent()
+            let originalName = originalURL.lastPathComponent
+
             let safeTarget = try pathGuard.safeDestinationURL(
                 forName: originalName,
-                in: desktopURL,
+                in: originalParent,
                 fileManager: fileManager
             )
-            try pathGuard.validateContained(currentURL, within: vaultURL, fileManager: fileManager)
+            _ = try pathGuard.validateContainedInAuthorizedRoots(currentURL, fileManager: fileManager)
             try fileManager.moveItem(at: currentURL, to: safeTarget)
             restoredCount += 1
         }

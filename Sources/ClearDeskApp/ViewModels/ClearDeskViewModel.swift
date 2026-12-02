@@ -38,12 +38,19 @@ final class ClearDeskViewModel {
     var folderStack: [URL] = []
     var currentFolderItems: [DeskItem] = []
     var selectedSection: SidebarSection = .all
-    var selectedItemID: DeskItem.ID?
+    var selectedItemIDs: Set<DeskItem.ID> = []
+    var lastSelectedID: DeskItem.ID?
     var searchText: String = ""
     var autoSweepEnabled: Bool = false
     var hudMessage: String?
     var canUndo: Bool = false
     var errorMessage: String?
+
+    // Rename & New Folder sheet state
+    var itemBeingRenamed: DeskItem?
+    var renameDraft: String = ""
+    var isCreatingFolder: Bool = false
+    var newFolderDraft: String = "Untitled Folder"
 
     init() {
         do {
@@ -80,13 +87,69 @@ final class ClearDeskViewModel {
         return selectedSection.rawValue
     }
 
-    var selectedItem: DeskItem? {
-        guard let selectedItemID else { return nil }
+    var visibleItems: [DeskItem] {
         if isInsideFolder && !isSearching {
-            return currentFolderItems.first { $0.id == selectedItemID }
+            return currentFolderItems
         }
-        return filteredItems.first { $0.id == selectedItemID }
-            ?? items.first { $0.id == selectedItemID }
+        return filteredItems
+    }
+
+    var selectedItems: [DeskItem] {
+        visibleItems.filter { selectedItemIDs.contains($0.id) }
+    }
+
+    var primarySelectedItem: DeskItem? {
+        if let lastSelectedID, selectedItemIDs.contains(lastSelectedID) {
+            return visibleItems.first { $0.id == lastSelectedID }
+        }
+        return selectedItems.first
+    }
+
+    func handleItemClick(_ item: DeskItem, modifiers: NSEvent.ModifierFlags) {
+        let ordered = visibleItems
+        if modifiers.contains(.shift),
+           let anchorID = lastSelectedID,
+           let anchorIdx = ordered.firstIndex(where: { $0.id == anchorID }),
+           let targetIdx = ordered.firstIndex(where: { $0.id == item.id }) {
+            let range = min(anchorIdx, targetIdx)...max(anchorIdx, targetIdx)
+            selectedItemIDs = Set(ordered[range].map(\.id))
+        } else if modifiers.contains(.command) {
+            if selectedItemIDs.contains(item.id) {
+                selectedItemIDs.remove(item.id)
+            } else {
+                selectedItemIDs.insert(item.id)
+                lastSelectedID = item.id
+            }
+        } else {
+            selectedItemIDs = [item.id]
+            lastSelectedID = item.id
+        }
+    }
+
+    func selectAllVisible() {
+        selectedItemIDs = Set(visibleItems.map(\.id))
+        lastSelectedID = visibleItems.last?.id
+    }
+
+    func clearSelection() {
+        selectedItemIDs.removeAll()
+        lastSelectedID = nil
+    }
+
+    func itemsForAction(clickedItem: DeskItem) -> [DeskItem] {
+        if selectedItemIDs.contains(clickedItem.id) && selectedItems.count > 1 {
+            return selectedItems
+        }
+        return [clickedItem]
+    }
+
+    func dragPayload(for item: DeskItem) -> String {
+        let batch = itemsForAction(clickedItem: item)
+        return batch.map(\.url.path).joined(separator: "\n")
+    }
+
+    func dragCount(for item: DeskItem) -> Int {
+        itemsForAction(clickedItem: item).count
     }
 
     var isSearching: Bool {
@@ -145,11 +208,12 @@ final class ClearDeskViewModel {
             currentFolderItems = []
         }
 
-        if let selectedItemID,
-           !items.contains(where: { $0.id == selectedItemID }),
-           !currentFolderItems.contains(where: { $0.id == selectedItemID }),
-           !searchableItems.contains(where: { $0.id == selectedItemID }) {
-            self.selectedItemID = nil
+        let validIDs = Set(items.map(\.id))
+            .union(currentFolderItems.map(\.id))
+            .union(searchableItems.map(\.id))
+        selectedItemIDs = selectedItemIDs.intersection(validIDs)
+        if let lastSelectedID, !selectedItemIDs.contains(lastSelectedID) {
+            self.lastSelectedID = selectedItemIDs.first
         }
 
         // Refresh recursive search index off the main thread so UI stays instant.
@@ -175,35 +239,51 @@ final class ClearDeskViewModel {
         }
     }
 
-    func moveToVault(_ item: DeskItem) {
+    func moveItemsToVault(_ targetItems: [DeskItem]) {
+        let desktopOnly = targetItems.filter { $0.location == .desktop && !$0.isSettling }
+        guard !desktopOnly.isEmpty else { return }
         do {
-            try engine.moveToVault(itemURL: item.url)
+            let batch = try engine.moveItemsToVault(desktopOnly.map(\.url))
+            clearSelection()
             refresh()
-            showHUD("Moved “\(item.name)” to Vault")
+            if !batch.moves.isEmpty {
+                let n = batch.moves.count
+                showHUD(n == 1 ? "Moved “\(desktopOnly[0].name)” to Vault" : "Moved \(n) items to Vault")
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    func restoreToDesktop(_ item: DeskItem) {
+    func restoreItemsToDesktop(_ targetItems: [DeskItem]) {
+        let vaultOnly = targetItems.filter { $0.location == .vault }
+        guard !vaultOnly.isEmpty else { return }
         do {
-            try engine.restoreToDesktop(itemURL: item.url)
+            let count = try engine.restoreItemsToDesktop(vaultOnly.map(\.url))
+            clearSelection()
             refresh()
-            showHUD("Restored “\(item.name)” to Desktop")
+            if count > 0 {
+                showHUD(count == 1 ? "Restored “\(vaultOnly[0].name)” to Desktop" : "Restored \(count) items to Desktop")
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    func availableTargetFolders(for item: DeskItem) -> [DeskItem] {
-        let sourceParentPath = item.url.deletingLastPathComponent().standardizedFileURL.path
+    func availableTargetFolders(for targetItems: [DeskItem]) -> [DeskItem] {
+        let excludedIDs = Set(targetItems.map(\.id))
+        let commonParent: String? = {
+            let parents = Set(targetItems.map { $0.url.deletingLastPathComponent().standardizedFileURL.path })
+            return parents.count == 1 ? parents.first : nil
+        }()
+
         var combined: [DeskItem] = []
         var seen: Set<String> = []
         for candidate in (currentFolderItems + items) {
             guard candidate.kind == .folder,
                   !candidate.isPackage,
-                  candidate.id != item.id,
-                  candidate.url.standardizedFileURL.path != sourceParentPath,
+                  !excludedIDs.contains(candidate.id),
+                  candidate.url.standardizedFileURL.path != commonParent,
                   !seen.contains(candidate.id) else {
                 continue
             }
@@ -213,43 +293,104 @@ final class ClearDeskViewModel {
         return combined
     }
 
-    func moveItem(_ item: DeskItem, into folder: DeskItem) {
-        do {
-            try engine.moveItem(item.url, intoFolder: folder.url)
-            refresh()
-            showHUD("Moved “\(item.name)” into “\(folder.name)”")
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+    func moveItems(_ targetItems: [DeskItem], into folder: DeskItem) {
+        moveItemsByPaths(targetItems.map(\.url.path), intoFolderURL: folder.url, folderDisplayName: folder.name)
     }
 
-    func moveItemByPath(_ sourcePath: String, into folder: DeskItem) -> Bool {
-        let sourceURL = URL(fileURLWithPath: sourcePath).standardizedFileURL
-        guard sourceURL.path != folder.url.standardizedFileURL.path else {
-            return false
-        }
-        do {
-            try engine.moveItem(sourceURL, intoFolder: folder.url)
-            refresh()
-            showHUD("Moved “\(sourceURL.lastPathComponent)” into “\(folder.name)”")
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            return false
-        }
+    @discardableResult
+    func moveItemsByPayload(_ payload: String, intoFolderURL folderURL: URL, folderDisplayName: String) -> Bool {
+        let paths = payload
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map(String.init)
+        return moveItemsByPaths(paths, intoFolderURL: folderURL, folderDisplayName: folderDisplayName)
     }
 
-    func deleteItem(_ item: DeskItem) {
+    @discardableResult
+    func moveItemsByPaths(_ sourcePaths: [String], intoFolderURL folderURL: URL, folderDisplayName: String) -> Bool {
+        let targetPath = folderURL.standardizedFileURL.path
+        let urls = sourcePaths
+            .map { URL(fileURLWithPath: $0).standardizedFileURL }
+            .filter { $0.path != targetPath }
+        guard !urls.isEmpty else { return false }
+
         do {
-            try engine.deleteItem(item.url)
-            if selectedItemID == item.id {
-                selectedItemID = nil
+            let batch = try engine.moveItems(urls, intoFolder: folderURL)
+            clearSelection()
+            refresh()
+            let count = batch.moves.count
+            if count > 0 {
+                showHUD(
+                    count == 1
+                        ? "Moved “\(urls[0].lastPathComponent)” into “\(folderDisplayName)”"
+                        : "Moved \(count) items into “\(folderDisplayName)”"
+                )
+                return true
             }
+            return false
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func deleteItems(_ targetItems: [DeskItem]) {
+        guard !targetItems.isEmpty else { return }
+        do {
+            let count = try engine.deleteItems(targetItems.map(\.url))
+            clearSelection()
             refresh()
-            showHUD("Moved “\(item.name)” to Trash")
+            if count > 0 {
+                showHUD(count == 1 ? "Moved “\(targetItems[0].name)” to Trash" : "Moved \(count) items to Trash")
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    func beginNewFolder() {
+        newFolderDraft = "Untitled Folder"
+        isCreatingFolder = true
+    }
+
+    func commitNewFolder() {
+        let parentURL: URL
+        if let currentFolderURL {
+            parentURL = currentFolderURL
+        } else if selectedSection == .desktop {
+            parentURL = engine.desktopURL
+        } else {
+            parentURL = engine.vaultURL
+        }
+        do {
+            let created = try engine.createFolder(named: newFolderDraft, in: parentURL)
+            isCreatingFolder = false
+            refresh()
+            showHUD("Created “\(created.lastPathComponent)”")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func beginRename(_ item: DeskItem) {
+        itemBeingRenamed = item
+        renameDraft = item.name
+    }
+
+    func commitRename() {
+        guard let item = itemBeingRenamed else { return }
+        do {
+            let renamed = try engine.renameItem(at: item.url, to: renameDraft)
+            itemBeingRenamed = nil
+            clearSelection()
+            refresh()
+            showHUD("Renamed to “\(renamed.lastPathComponent)”")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func revealVaultInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([engine.vaultURL])
     }
 
     func undoLastSweep() {
@@ -288,6 +429,16 @@ final class ClearDeskViewModel {
         }
     }
 
+    func openItems(_ targetItems: [DeskItem]) {
+        if targetItems.count == 1, let single = targetItems.first {
+            openItem(single)
+            return
+        }
+        for item in targetItems where item.kind != .folder || item.isPackage {
+            NSWorkspace.shared.open(item.url)
+        }
+    }
+
     func openItem(_ item: DeskItem) {
         if item.kind == .folder && !item.isPackage {
             enterFolder(item.url)
@@ -301,7 +452,7 @@ final class ClearDeskViewModel {
         do {
             let contents = try engine.listContents(ofFolder: standardized)
             searchText = ""
-            selectedItemID = nil
+            clearSelection()
             folderStack = buildBreadcrumbStack(for: standardized)
             currentFolderItems = contents
         } catch {
@@ -312,7 +463,7 @@ final class ClearDeskViewModel {
     func navigateBack() {
         guard !folderStack.isEmpty else { return }
         folderStack.removeLast()
-        selectedItemID = nil
+        clearSelection()
         if let parent = folderStack.last {
             currentFolderItems = (try? engine.listContents(ofFolder: parent)) ?? []
         } else {
@@ -327,7 +478,7 @@ final class ClearDeskViewModel {
         }
         guard index < folderStack.count else { return }
         folderStack = Array(folderStack.prefix(index + 1))
-        selectedItemID = nil
+        clearSelection()
         if let target = folderStack.last {
             currentFolderItems = (try? engine.listContents(ofFolder: target)) ?? []
         }
@@ -336,7 +487,7 @@ final class ClearDeskViewModel {
     func exitFolderNavigation() {
         folderStack.removeAll()
         currentFolderItems = []
-        selectedItemID = nil
+        clearSelection()
     }
 
     private func buildBreadcrumbStack(for folderURL: URL) -> [URL] {
