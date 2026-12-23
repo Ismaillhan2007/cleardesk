@@ -27,6 +27,8 @@ If you build from source, macOS may ask again after each rebuild, because every 
 - **Rename:** `Return`. With several items selected, you get a batch rename: replace text, add text, or number them.
 - **If a name is taken:** choose Keep Both, Replace (the old item goes to the Trash), Skip, or Stop.
 - **Undo:** `⌘Z` reverses moves, copies, renames, new items, Trash, compressing, and sweeps. `⇧⌘Z` redoes. The list is cleared when you quit. Tag and lock changes aren't undoable.
+  - While files are still being moved or copied, wait for that to finish or stop it before undoing.
+  - If an undo can't finish, for example because a file was moved elsewhere, fix that and press `⌘Z` again. If it still can't continue, ClearDesk skips that step.
 
 ## Searching
 
@@ -72,7 +74,7 @@ macOS reserves some jobs for Finder, or offers other apps no way to do them:
 - Opening folders by default. ClearDesk is offered under **Open With**, but system "Show in Finder" commands go to Finder.
 - The AirDrop window. Sending works through **Share → AirDrop**.
 - Syncing iPhones and iPads, burning discs, and sync badges from apps such as Dropbox.
-- **Put Back** for things Finder deleted. ClearDesk can only put back what it moved to the Trash itself.
+- **Put Back** for things Finder deleted. ClearDesk can only put back what it moved to the Trash itself, and only while that same item is still there.
 
 Not built yet: merging two folders with the same name, Smart Folders, editing permissions or comments, custom tag names in the sidebar, byte-level progress for one large file, and emptying the Trash of external drives.
 
@@ -82,4 +84,5 @@ Not built yet: merging two folders with the same name, Smart Folders, editing pe
 | :--- | :--- |
 | "Can't Open This Folder" | Turn on Full Disk Access, then click **Try Again**. |
 | Search misses recent files | Wait for "Still reading your files" to go away. This happens once per launch. |
+| "Wait for the current file operation to finish" | Undo and redo pause while files are being moved, copied, or zipped. Wait, or stop the transfer. |
 | "…is a protected location" | ClearDesk won't move or rename system folders, or your main folders such as Documents. Their contents are fine to change. |

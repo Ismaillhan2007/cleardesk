@@ -18,7 +18,7 @@
 - **Clean Desktop:** **Sweep Desktop** moves unpinned items into `~/DesktopVault` instantly, and you can undo it.
 - **Works alongside Finder:** nothing about Finder is changed. The [User Guide](docs/USER_GUIDE.md#what-finder-still-does) lists the few things only Finder can do.
 
-> **Status of 2.0:** the whole-Mac file manager is new. Its core logic is covered by automated tests, but the interface has not yet been tested on a Mac. The 1.0.0 download below contains only the Desktop sweeper.
+> **Status of 2.0:** the whole-Mac file manager is new. It builds and runs on macOS, and automated tests cover its core logic on every push. The interface is still being checked by hand; see the [Mac checklist](docs/IMPLEMENTATION_STEPS.md#mac-checklist).
 
 ---
 
@@ -28,7 +28,7 @@ ClearDesk is **open-source under the MIT License** so anyone can inspect every l
 - **Offline:** ClearDesk makes no network requests and collects no analytics. **Connect to Server** hands the address you type to macOS.
 - **Zero Third-Party Packages:** Uses only native Apple macOS frameworks (`Foundation`, `SwiftUI`, `AppKit`, `CoreServices`, `Quartz`).
 - **Guarded Changes:** system locations and your main folders can't be moved, renamed, or trashed (`MutationGuard`), and sweeps can't leave Desktop and Vault (`PathGuard`).
-- **Nothing Overwritten:** name clashes ask first, and a replaced item goes to the Trash. The only permanent delete is from the Trash, after you confirm.
+- **Nothing Overwritten:** name clashes ask first, and a replaced item goes to the Trash. If a copy or move fails part-way, the original goes back where it was. The only permanent delete is from the Trash, after you confirm.
 - **Owner-Only Permissions:** Vault and local metadata use `0700` / `0600` POSIX permissions.
 
 Read [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md) for the full security model.
@@ -37,14 +37,16 @@ Read [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md) for the
 
 ## Install on Your Mac
 
-### Option 1: Direct Download (1.0.0, Desktop sweeper only)
-1. Download **`ClearDesk-1.0.0.dmg`** from the **[Latest Release](https://github.com/Ismaillhan2007/cleardesk/releases/latest)**.
-2. Open the `.dmg` and drag **ClearDesk** into **Applications**.
+### Option 1: Direct Download (Apple Silicon)
+1. Download the **`ClearDesk-….dmg`** file from the **[Latest Release](https://github.com/Ismaillhan2007/cleardesk/releases/latest)**.
+2. Open the `.dmg` and drag **ClearDesk** into **Applications**. If you're updating, quit ClearDesk first and choose **Replace**.
 3. Launch **ClearDesk** from **Spotlight (`⌘Space` → ClearDesk)** or **Applications**.
 
-> **First-Launch Note (Ad-Hoc Signed Open-Source Build):** Because this indie open-source release is ad-hoc signed rather than Apple-notarized, macOS Gatekeeper may ask you to confirm on first launch. Open **Applications**, **right-click ClearDesk → Open**, or run `xattr -cr /Applications/ClearDesk.app`. You can also verify the download with `shasum -a 256 -c ClearDesk-1.0.0.dmg.sha256`, or build directly from source below.
+> **Check the version:** the full file manager starts at 2.0.0. A 1.0.0 download contains only the Desktop sweeper; use Option 2 if that is the newest one listed.
 
-### Option 2: Build From Source (2.0, full file manager)
+> **First-Launch Note (Ad-Hoc Signed Open-Source Build):** Because this indie open-source release is ad-hoc signed rather than Apple-notarized, macOS Gatekeeper may ask you to confirm on first launch. Open **Applications**, **right-click ClearDesk → Open**, or run `xattr -cr /Applications/ClearDesk.app`. You can also verify the download by saving its `.sha256` file next to it and running `shasum -a 256 -c ClearDesk-*.dmg.sha256`, or build directly from source below.
+
+### Option 2: Build From Source
 **Requirements:** macOS 14.0+ and Xcode 16 or its Command Line Tools (`xcode-select --install`).
 
 ```bash
@@ -55,7 +57,8 @@ cd cleardesk
 # 2. Build ClearDesk.app (or ./scripts/build_dmg.sh 2.0.0 for a .dmg)
 ./scripts/build_app.sh
 
-# 3. Install to Applications and launch
+# 3. Quit ClearDesk if it's open, then install and launch
+rm -rf /Applications/ClearDesk.app
 cp -R dist/ClearDesk.app /Applications/
 open /Applications/ClearDesk.app
 ```
@@ -73,6 +76,8 @@ git config core.hooksPath .githooks
 # Run all core engine, search, and security unit tests
 swift test
 ```
+
+Both scripts take an optional version number, for example `./scripts/build_dmg.sh 2.0.1`. The results land in `dist/`, which Git ignores. GitHub builds and tests every push and pull request.
 
 ## Documentation
 - **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** — How to use ClearDesk, shortcuts, search filters, and limits.

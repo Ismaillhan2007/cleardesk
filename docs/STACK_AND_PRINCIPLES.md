@@ -43,6 +43,7 @@ ClearDesk must look and feel like an app built by Apple:
 2. **Idempotency & Atomicity:**
    - Every move validates source and destination through `PathGuard` (sweeper) or `MutationGuard` (browser) before touching disk.
    - Collisions are resolved deterministically (`Invoices (2)`), never overwritten.
+   - Plan for failure in the middle: put the original back, and record anything that couldn't be put right so it can be undone.
 3. **Debounce Before Acting:**
    - Wait for a stability window (default 2.0 s) after `FSEvents` fires before marking newly created items as sweep-ready.
 4. **Explicit Error Handling:**

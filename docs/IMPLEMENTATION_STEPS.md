@@ -61,14 +61,16 @@ What held it back: `PathGuard` limited every action to Desktop and Vault, SwiftU
 - [x] Fixed in the sweeper: a failed undo no longer loses its log entry, moves that finish before a failure can be undone, and an edited log file can't move files outside Desktop and Vault.
 - [x] App: four views, tabs, sidebar, path and status bars, inspector, menus, shortcuts, Trash, tags, drives, servers.
 - [x] Docs: user guide, updated security model and agent rules.
-- [x] Core tests pass (43, run on Linux with Swift 6.0.3).
-- [x] App code type-checked on Linux against hand-written stand-ins for Apple's frameworks.
-- [ ] **Build and run on a Mac.** Not done yet; use the checklist below.
+- [x] Core tests pass on macOS (50), and GitHub runs them on every push.
+- [x] App builds, installs, and opens on a Mac.
+- [x] Code review fixes: failed replaces put the original back, half-finished undos can be resumed, undo waits for running operations, Put Back checks it has the right item, and dotted folder names survive ZIP.
+- [x] Installer: the version passed to `build_dmg.sh` also reaches the app inside, and the disk image is verified.
+- [ ] **Finish the Mac checklist below by hand.**
 - [ ] Publish a 2.0.0 release.
 
 ### Mac checklist
 1. `swift build && swift test`
-2. `./scripts/build_app.sh && open dist/ClearDesk.app`
+2. `./scripts/build_dmg.sh`, open the `.dmg` in `dist/`, and install from it
 3. In a scratch folder: create, rename, drag several files into a folder, `⌘Z`, `⇧⌘Z`.
 4. Repeat in all four views. Drag files to and from Finder.
 5. Change only the letter case of a name (`notes` → `Notes`).
@@ -76,3 +78,4 @@ What held it back: `PathGuard` limited every action to Desktop and Vault, SwiftU
 7. Search This Mac and one folder, and try `kind:pdf`.
 8. Sweep the Desktop and undo it.
 9. Compress two files, then expand the ZIP.
+10. Start a large copy and press `⌘Z` before it ends. ClearDesk should ask you to wait.

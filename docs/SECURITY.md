@@ -18,7 +18,7 @@ Even though **ClearDesk** is a personal-use macOS app, it manages sensitive pers
 3. **Automated Pre-Commit Secret Scanner (`.githooks/pre-commit`):**
    - Before every commit, the local pre-commit hook blocks:
      - Any staged `.env` or private key file.
-     - High-risk secret patterns (GitHub tokens `ghp_`/`github_pat_`, AWS keys `AKIA`, private key headers `BEGIN PRIVATE KEY`, generic `API_KEY=`/`SECRET=` assignments).
+     - High-risk secret patterns (GitHub tokens `ghp_`/`github_pat_`, AWS keys `AKIA`, private key headers `BEGIN PRIVATE KEY`, `sk-` API keys, Slack tokens `xox…`).
    - Activate with: `git config core.hooksPath .githooks`.
 
 ---
@@ -39,6 +39,7 @@ Even though **ClearDesk** is a personal-use macOS app, it manages sensitive pers
   - `/System`, `/usr` (except `/usr/local`), `/bin`, `/sbin`, `/dev`, and `/etc` can't be changed at all.
   - Volume roots, `/Applications`, `/Users`, `/Library`, and home folders such as `Documents` can be written into but never moved, renamed, or trashed themselves.
   - Symlinks in the parent path are resolved first, and comparison ignores case.
+  - `/System/Volumes/Data/…`, macOS's longer spelling of the same folders, is treated like the short form.
   - `deletePermanently` accepts only direct children of the Trash and rejects the whole request if any item isn't one.
   - System tools (`ditto`, `mdfind`) run with argument arrays, never through a shell, and Spotlight text is escaped.
 
@@ -48,6 +49,15 @@ Even though **ClearDesk** is a personal-use macOS app, it manages sensitive pers
   - Same-volume moves use atomic filesystem renames.
   - Destinations are verified non-existent before moving; collisions automatically receive a safe numeric suffix (`Report (2).pdf`).
   - Temporary/incomplete files (`.crdownload`, `.download`, `.part`, `.tmp`, `~$*`) and iCloud Drive evicted stubs (`.icloud`) are strictly skipped so in-flight downloads or cloud placeholders are never corrupted.
+
+### Layer 2b: Recovery When Something Fails Part-Way
+- **Threat:** A full disk, an unreadable file, or a disconnected drive stops an operation in the middle.
+- **Control:**
+  - **Replace:** the existing item goes to the Trash first. If the copy or move then fails, it is put back, and an unfinished copy goes to the Trash.
+  - A failed move between drives never discards what already arrived, because it may be the only complete copy.
+  - Whatever can't be put right is recorded, so Undo can still reach it.
+  - **Undo:** if it stops half-way, the rest stays available to try again. Undo and redo don't start while another file operation is running.
+  - **Put Back** compares the item's file number, so a different file with the same name isn't sent to the wrong folder.
 
 ### Layer 3: Restrictive POSIX File Permissions (`0700` / `0600`)
 - **Threat:** Other local user accounts or unprivileged processes reading ClearDesk's vault metadata or transaction history.
@@ -63,7 +73,7 @@ Even though **ClearDesk** is a personal-use macOS app, it manages sensitive pers
 
 ### Layer 5: macOS OS-Level Protections (Distribution Readiness)
 - When packaged as a `.app` bundle for daily use:
-  - Enable **Hardened Runtime** (prevents dylib injection and memory tampering).
+  - Enable **Hardened Runtime** (prevents dylib injection and memory tampering). `scripts/build_dmg.sh` does this when `CODESIGN_IDENTITY` names a Developer ID certificate; default builds are ad-hoc signed without it.
   - Rely on macOS **TCC (Transparency, Consent, and Control)** so the OS explicitly prompts the user to grant `Desktop Folder` access.
   - Full Disk Access is optional. Without it, ClearDesk works except for the Trash and other folders macOS protects.
   - Treat macOS bundles (`.app`, `.pages`, `.key`, `.rtfd`) as atomic packages—never reach inside and split their contents.

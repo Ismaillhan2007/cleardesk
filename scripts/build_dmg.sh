@@ -10,7 +10,7 @@ DMG_PATH="$DIST_DIR/ClearDesk-${VERSION}.dmg"
 SHA_PATH="${DMG_PATH}.sha256"
 
 # Build fresh ClearDesk.app first
-"$ROOT_DIR/scripts/build_app.sh"
+"$ROOT_DIR/scripts/build_app.sh" "$VERSION"
 
 # Optional: sign with a Developer ID certificate if provided via CODESIGN_IDENTITY
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then
@@ -38,6 +38,8 @@ rm -rf "$DMG_STAGING"
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$DMG_PATH"
 fi
+
+hdiutil verify -quiet "$DMG_PATH"
 
 # Generate SHA-256 checksum for user verification
 (cd "$DIST_DIR" && shasum -a 256 "ClearDesk-${VERSION}.dmg" > "ClearDesk-${VERSION}.dmg.sha256")

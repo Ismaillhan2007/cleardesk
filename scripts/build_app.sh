@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
+VERSION="${1:-2.0.0}"
 APP_BUNDLE="$DIST_DIR/ClearDesk.app"
 ICONSET_DIR="$DIST_DIR/AppIcon.iconset"
 ICNS_FILE="$DIST_DIR/AppIcon.icns"
@@ -87,7 +88,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
 </plist>
 EOF
 
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP_BUNDLE/Contents/Info.plist"
+
 echo "4/4 Ad-hoc code signing ClearDesk.app..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 
-echo "Done: $APP_BUNDLE"
+echo "Done: $APP_BUNDLE ($VERSION)"

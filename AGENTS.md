@@ -34,9 +34,15 @@ cleardesk/
 ├── .gitignore                       # Strict secret, env, and build ignore rules
 ├── .githooks/
 │   └── pre-commit                   # Automated secret & .env leak prevention hook
+├── .github/workflows/ci.yml         # Builds, tests, and packages on macOS for every push
+├── scripts/
+│   ├── build_app.sh                 # dist/ClearDesk.app (optional version argument)
+│   ├── build_dmg.sh                 # dist/ClearDesk-<version>.dmg and its checksum
+│   └── generate_icon.swift          # App icon
 ├── docs/
 │   ├── STACK_AND_PRINCIPLES.md      # Stack rules & engineering standards
 │   ├── SECURITY.md                  # Cybersecurity protection layers
+│   ├── USER_GUIDE.md                # How to use the app, shortcuts, limits
 │   └── IMPLEMENTATION_STEPS.md      # Documented build steps & milestones
 ├── Sources/
 │   ├── ClearDeskCore/               # Testable core, no UI
@@ -63,6 +69,8 @@ cleardesk/
    - Never silently overwrite an existing file or folder. Always resolve collisions with deterministic suffixes (`Name (2).ext`).
    - Never hard-delete user data. The single exception is `FileOperations.deletePermanently`, which accepts only items directly inside the Trash and runs only after the user confirms.
    - Every browser change goes through `FileOperations` and is recorded for undo.
+   - When an operation fails part-way, put the original back. Record whatever can't be put right so it stays undoable. Test the failure, not just the success.
+   - Background file work goes through `AppServices.perform` or `transfer`, which make undo and redo wait.
    - Sweeps always ignore temporary/incomplete files (`.DS_Store`, `.crdownload`, `.download`, `.part`, `.tmp`, `~$*`, `.icloud` stubs).
 2. **Strict Boundary Enforcement:**
    - Sweeper operations MUST pass through `PathGuard`: canonicalized, no `..` traversal, no symlink escapes outside Desktop and Vault.
@@ -92,4 +100,8 @@ swift test
 
 # Run the native macOS app
 swift run ClearDeskApp
+
+# Package the app, or an installer, into dist/
+./scripts/build_app.sh
+./scripts/build_dmg.sh 2.0.0
 ```
