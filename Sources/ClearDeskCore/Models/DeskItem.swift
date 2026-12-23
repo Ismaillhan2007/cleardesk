@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 
 public enum DeskLocation: String, Codable, Sendable, CaseIterable {
     case desktop
@@ -63,6 +65,7 @@ public struct DeskItem: Identifiable, Hashable, Sendable {
             return .folder
         }
         let ext = url.pathExtension.lowercased()
+        #if canImport(UniformTypeIdentifiers)
         if let utType = UTType(filenameExtension: ext) {
             if utType.conforms(to: .image) {
                 return .image
@@ -76,6 +79,7 @@ public struct DeskItem: Identifiable, Hashable, Sendable {
                 return .document
             }
         }
+        #endif
         if ["doc", "docx", "pages", "numbers", "key", "md", "txt", "pdf", "xlsx", "csv"].contains(ext) {
             return .document
         }

@@ -1,6 +1,6 @@
 # ClearDesk
 
-**A clean, native macOS app that keeps your Desktop spotless while keeping every file and folder one click away.**
+**A native macOS file manager with fast search, smooth drag and drop, and a one-click clean Desktop.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform: macOS 14+](https://img.shields.io/badge/Platform-macOS%2014%2B-black)
@@ -10,25 +10,25 @@
 
 ---
 
-## Why ClearDesk?
+## What It Does
 
-Most people drop screenshots, folders, and PDFs onto their Desktop and end up with visual clutter—yet moving them away makes them hard to find (especially with Finder's slow search).
+- **Browse your whole Mac:** Applications, Documents, Downloads, iCloud Drive, external drives, servers, tags, and Trash, in Icon, List, Column, or Gallery view, with tabs, a path bar, and Quick Look.
+- **Better search (`⌘F`):** ranked results as you type across your files, including near-spellings, plus filters such as `kind:pdf size:>10mb date:week` and matches inside documents.
+- **Smooth organizing:** drag several files at once, folders that open when you hover, animated changes, inline naming for new files and folders, batch rename, ZIP, tags, and full undo and redo.
+- **Clean Desktop:** **Sweep Desktop** moves unpinned items into `~/DesktopVault` instantly, and you can undo it.
+- **Works alongside Finder:** nothing about Finder is changed. The [User Guide](docs/USER_GUIDE.md#what-finder-still-does) lists the few things only Finder can do.
 
-**ClearDesk** solves this cleanly using **Live Mirror + Atomic Vault**:
-- **Live Mirror (`~/Desktop`):** Watches your Desktop in real time via macOS `FSEvents` with a 2-second stability debounce so newly created folders and in-progress downloads are never interrupted.
-- **Instant Atomic Sweep (`~/DesktopVault`):** Click **Sweep Desktop** (or enable **Auto-Sweep**) to move unpinned Desktop items into `~/DesktopVault` in under 1 ms using APFS atomic renames—zero disk space duplicated.
-- **Fast Ranked Search (`⌘F`):** Searches both top-level and nested files/folders across Desktop and Vault with exact, prefix, word-boundary, multi-word token, and fuzzy matching.
-- **Native macOS Experience:** Built in pure SwiftUI + AppKit/QuickLookUI—translucent sidebar, real Finder icons, double-click to open, **Spacebar** for Quick Look, right-click context menus, and a quiet Menu Bar companion.
-- **Pin & 1-Click Undo:** Pin active folders so they stay on Desktop during sweeps, restore any vaulted file back to Desktop anytime, or undo an entire sweep in one click.
+> **Status of 2.0:** the whole-Mac file manager is new. It builds and runs on macOS, and automated tests cover its core logic on every push. The interface is still being checked by hand; see the [Mac checklist](docs/IMPLEMENTATION_STEPS.md#mac-checklist).
 
 ---
 
 ## Security & Trust
 
 ClearDesk is **open-source under the MIT License** so anyone can inspect every line of code before building it:
-- **100% Offline:** Zero network requests, zero analytics, zero telemetry.
+- **Offline:** ClearDesk makes no network requests and collects no analytics. **Connect to Server** hands the address you type to macOS.
 - **Zero Third-Party Packages:** Uses only native Apple macOS frameworks (`Foundation`, `SwiftUI`, `AppKit`, `CoreServices`, `Quartz`).
-- **Strict Boundary Guard (`PathGuard`):** Enforces canonical containment inside `~/Desktop` and `~/DesktopVault`, blocks path traversal and symlink escapes, skips temporary downloads and `.icloud` stubs, and never silently overwrites existing files.
+- **Guarded Changes:** system locations and your main folders can't be moved, renamed, or trashed (`MutationGuard`), and sweeps can't leave Desktop and Vault (`PathGuard`).
+- **Nothing Overwritten:** name clashes ask first, and a replaced item goes to the Trash. If a copy or move fails part-way, the original goes back where it was. The only permanent delete is from the Trash, after you confirm.
 - **Owner-Only Permissions:** Vault and local metadata use `0700` / `0600` POSIX permissions.
 
 Read [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md) for the full security model.
@@ -37,30 +37,33 @@ Read [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md) for the
 
 ## Install on Your Mac
 
-### Option 1: Direct Download (`.dmg` Installer)
-1. Download **`ClearDesk-1.0.0.dmg`** from the **[Latest Release](https://github.com/Ismaillhan2007/cleardesk/releases/latest)**.
-2. Open the `.dmg` and drag **ClearDesk** into **Applications**.
+### Option 1: Direct Download (Apple Silicon)
+1. Download the **`ClearDesk-….dmg`** file from the **[Latest Release](https://github.com/Ismaillhan2007/cleardesk/releases/latest)**.
+2. Open the `.dmg` and drag **ClearDesk** into **Applications**. If you're updating, quit ClearDesk first and choose **Replace**.
 3. Launch **ClearDesk** from **Spotlight (`⌘Space` → ClearDesk)** or **Applications**.
 
-> **First-Launch Note (Ad-Hoc Signed Open-Source Build):** Because this indie open-source release is ad-hoc signed rather than Apple-notarized, macOS Gatekeeper may ask you to confirm on first launch. Open **Applications**, **right-click ClearDesk → Open**, or run `xattr -cr /Applications/ClearDesk.app`. You can also verify the download with `shasum -a 256 -c ClearDesk-1.0.0.dmg.sha256`, or build directly from source below.
+> **Check the version:** the full file manager starts at 2.0.0. A 1.0.0 download contains only the Desktop sweeper; use Option 2 if that is the newest one listed.
+
+> **First-Launch Note (Ad-Hoc Signed Open-Source Build):** Because this indie open-source release is ad-hoc signed rather than Apple-notarized, macOS Gatekeeper may ask you to confirm on first launch. Open **Applications**, **right-click ClearDesk → Open**, or run `xattr -cr /Applications/ClearDesk.app`. You can also verify the download by saving its `.sha256` file next to it and running `shasum -a 256 -c ClearDesk-*.dmg.sha256`, or build directly from source below.
 
 ### Option 2: Build From Source
-**Requirements:** macOS 14.0+ (Sonoma/Sequoia) and Xcode Command Line Tools (`xcode-select --install`).
+**Requirements:** macOS 14.0+ and Xcode 16 or its Command Line Tools (`xcode-select --install`).
 
 ```bash
 # 1. Clone the repository
 git clone https://github.com/Ismaillhan2007/cleardesk.git
 cd cleardesk
 
-# 2. Build ClearDesk.app (or ./scripts/build_dmg.sh 1.0.0 for a .dmg)
+# 2. Build ClearDesk.app (or ./scripts/build_dmg.sh 2.0.0 for a .dmg)
 ./scripts/build_app.sh
 
-# 3. Install to Applications and launch
+# 3. Quit ClearDesk if it's open, then install and launch
+rm -rf /Applications/ClearDesk.app
 cp -R dist/ClearDesk.app /Applications/
 open /Applications/ClearDesk.app
 ```
 
-> **Desktop Permission:** On first launch, macOS will prompt *"ClearDesk would like to access files in your Desktop folder."* Click **Allow** so live Desktop syncing and sweeping work.
+> **Permissions:** macOS asks for access to Desktop, Documents, Downloads, and drives. Click **Allow**. The Trash also needs Full Disk Access; see [First launch](docs/USER_GUIDE.md#first-launch).
 
 ---
 
@@ -74,7 +77,10 @@ git config core.hooksPath .githooks
 swift test
 ```
 
+Both scripts take an optional version number, for example `./scripts/build_dmg.sh 2.0.1`. The results land in `dist/`, which Git ignores. GitHub builds and tests every push and pull request.
+
 ## Documentation
+- **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** — How to use ClearDesk, shortcuts, search filters, and limits.
 - **[AGENTS.md](AGENTS.md)** — Architecture map and engineering rules.
 - **[docs/STACK_AND_PRINCIPLES.md](docs/STACK_AND_PRINCIPLES.md)** — Tech stack, Apple HIG rules, and coding principles.
 - **[docs/SECURITY.md](docs/SECURITY.md)** — Cybersecurity protection layers and `.env` hardening.

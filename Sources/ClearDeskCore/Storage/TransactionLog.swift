@@ -110,6 +110,16 @@ public final class TransactionLog: @unchecked Sendable {
         return last
     }
 
+    public func replaceLastBatch(with batch: SweepBatch) throws {
+        lock.lock()
+        defer { lock.unlock() }
+
+        var batches = loadAllBatchesUnlocked()
+        guard !batches.isEmpty else { return }
+        batches[batches.count - 1] = batch
+        try writeAllBatchesUnlocked(batches)
+    }
+
     private func loadAllBatchesUnlocked() -> [SweepBatch] {
         guard let content = try? String(contentsOf: logURL, encoding: .utf8) else {
             return []

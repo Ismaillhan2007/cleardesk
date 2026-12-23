@@ -26,7 +26,9 @@ let package = Package(
         .executableTarget(
             name: "ClearDeskApp",
             dependencies: ["ClearDeskCore"],
-            path: "Sources/ClearDeskApp"
+            path: "Sources/ClearDeskApp",
+            // AppKit delegate callbacks predate strict concurrency; the core stays in full Swift 6 mode.
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
             name: "ClearDeskCoreTests",

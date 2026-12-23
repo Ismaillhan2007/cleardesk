@@ -1,3 +1,4 @@
+#if canImport(CoreServices)
 import CoreServices
 import Foundation
 
@@ -136,3 +137,4 @@ public final class DesktopWatcher: @unchecked Sendable {
         return Set(urls.map(\.lastPathComponent))
     }
 }
+#endif

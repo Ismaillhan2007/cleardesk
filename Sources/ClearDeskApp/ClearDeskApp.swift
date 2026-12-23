@@ -1,163 +1,112 @@
+import AppKit
+import ClearDeskCore
 import SwiftUI
+
+/// Identifies one browser window, so two windows can show the same folder.
+struct WindowSeed: Codable, Hashable {
+    var id = UUID()
+    var location: BrowserLocation
+}
 
 @main
 struct ClearDeskApp: App {
-    @State private var viewModel = ClearDeskViewModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    private let services = AppServices.shared
 
     var body: some Scene {
-        WindowGroup("ClearDesk") {
-            MainContentView(viewModel: viewModel)
-                .frame(minWidth: 740, minHeight: 480)
+        WindowGroup("ClearDesk", for: WindowSeed.self) { $seed in
+            BrowserWindow(services: services, start: seed.location)
+                .frame(minWidth: 760, minHeight: 460)
+        } defaultValue: {
+            WindowSeed(location: .at(AppServices.shared.home))
         }
-        .windowStyle(.titleBar)
+        .defaultSize(width: 1080, height: 680)
         .windowToolbarStyle(.unified)
+        .commands { BrowserCommands(services: services) }
+
+        Settings { SettingsView(services: services) }
 
         MenuBarExtra {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(viewModel.desktopCount == 0 ? "Desktop is clean" : "\(viewModel.desktopCount) item(s) on Desktop")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Divider()
-                Button("Sweep Desktop (\(viewModel.sweepableDesktopCount))") {
-                    viewModel.sweepDesktop()
-                }
-                .disabled(viewModel.sweepableDesktopCount == 0)
-
-                if viewModel.canUndo {
-                    Button("Undo Last Move") {
-                        viewModel.undoLastSweep()
-                    }
-                }
-                Button("Show DesktopVault in Finder") {
-                    viewModel.revealVaultInFinder()
-                }
-                Divider()
-                Button("Quit ClearDesk") {
-                    NSApplication.shared.terminate(nil)
-                }
-            }
-            .padding(6)
+            MenuBarContent(services: services)
         } label: {
-            Label(
-                "ClearDesk",
-                systemImage: viewModel.desktopCount == 0 ? "checkmark.circle" : "menubar.dock.rectangle"
-            )
-        }
-        .commands {
-            CommandGroup(after: .newItem) {
-                Button("New Folder") {
-                    viewModel.beginNewFolder()
-                }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-
-                Button("Select All") {
-                    viewModel.selectAllVisible()
-                }
-                .keyboardShortcut("a", modifiers: .command)
-
-                Button("Undo Last Move") {
-                    viewModel.undoLastSweep()
-                }
-                .keyboardShortcut("z", modifiers: .command)
-                .disabled(!viewModel.canUndo)
-
-                Divider()
-
-                Button("Show DesktopVault in Finder") {
-                    viewModel.revealVaultInFinder()
-                }
-            }
+            Label("ClearDesk", systemImage: services.desk.desktopCount == 0 ? "checkmark.circle" : "menubar.dock.rectangle")
         }
     }
 }
 
-private struct MainContentView: View {
-    @Bindable var viewModel: ClearDeskViewModel
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // `swift run` starts a bare executable; this gives it a Dock icon and menu bar like the bundled app.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        AppServices.shared.startIndexing()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { AppServices.shared.savePreferences() }
+
+    /// Folders dropped on the Dock icon or sent with “Open With”.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let services = AppServices.shared
+        for url in urls where url.isFileURL {
+            let folder = FileItem.load(url)?.isBrowsable == true ? url : url.deletingLastPathComponent()
+            if let open = services.openWindow { open(.at(folder)) } else { services.launchRequests.append(.at(folder)) }
+        }
+    }
+}
+
+private struct MenuBarContent: View {
+    let services: AppServices
 
     var body: some View {
-        NavigationSplitView {
-            SidebarView(viewModel: viewModel)
-        } detail: {
-            ZStack(alignment: .bottom) {
-                FileGridView(viewModel: viewModel)
-                    .navigationTitle(viewModel.navigationTitleText)
-                    .searchable(text: $viewModel.searchText, placement: .toolbar, prompt: "Search")
-                    .toolbar {
-                        if viewModel.isInsideFolder && !viewModel.isSearching {
-                            ToolbarItem(placement: .navigation) {
-                                Button {
-                                    viewModel.navigateBack()
-                                } label: {
-                                    Label("Back", systemImage: "chevron.left")
-                                }
-                                .keyboardShortcut("[", modifiers: .command)
-                                .help("Go Back (⌘[)")
-                            }
-                        }
+        let desk = services.desk
+        Text(desk.desktopCount == 0 ? "Desktop is clean" : "\(desk.desktopCount) on Desktop")
+        Button("Sweep Desktop (\(desk.sweepableCount))") { desk.sweep() }
+            .disabled(desk.sweepableCount == 0)
+        if services.undoTitle == nil && desk.hasLoggedSweep {
+            Button("Undo Last Sweep") { desk.undoLoggedSweep() }
+        }
+        Divider()
+        Button("New ClearDesk Window") {
+            NSApp.activate(ignoringOtherApps: true)
+            services.openWindow?(.at(services.home))
+        }
+        Button("Quit ClearDesk") { NSApp.terminate(nil) }
+    }
+}
 
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                viewModel.sweepDesktop()
-                            } label: {
-                                Text(
-                                    viewModel.sweepableDesktopCount > 0
-                                        ? "Sweep Desktop (\(viewModel.sweepableDesktopCount))"
-                                        : "Desktop Clean"
-                                )
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(viewModel.sweepableDesktopCount == 0)
-                        }
-                    }
+struct SettingsView: View {
+    @Bindable var services: AppServices
 
-                if let hud = viewModel.hudMessage {
-                    HStack(spacing: 12) {
-                        Text(hud)
-                            .font(.callout)
-                        if viewModel.canUndo {
-                            Button("Undo") {
-                                viewModel.undoLastSweep()
-                            }
-                            .buttonStyle(.link)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                    .padding(.bottom, 18)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+    var body: some View {
+        Form {
+            Section("Browsing") {
+                Toggle("Show hidden files", isOn: $services.preferences.showHiddenFiles)
+                Toggle("Show path bar", isOn: $services.preferences.showPathBar)
+                Toggle("Show status bar", isOn: $services.preferences.showStatusBar)
+                Picker("New folders open as", selection: $services.preferences.defaultView.mode) {
+                    ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: viewModel.hudMessage)
+            Section("Desktop") {
+                Toggle("Sweep the Desktop automatically", isOn: Binding(
+                    get: { services.desk.autoSweep },
+                    set: { services.desk.setAutoSweep($0) }
+                ))
+            }
+            Section("Permissions") {
+                Text("ClearDesk needs Full Disk Access to show the Trash and other protected folders.")
+                    .foregroundStyle(.secondary)
+                Button("Open Full Disk Access Settings…") { SystemSettings.openFullDiskAccess() }
+            }
         }
-        .onChange(of: viewModel.selectedSection) { _, _ in
-            viewModel.exitFolderNavigation()
-        }
-        .alert("New Folder", isPresented: $viewModel.isCreatingFolder) {
-            TextField("Folder name", text: $viewModel.newFolderDraft)
-            Button("Create") { viewModel.commitNewFolder() }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert(
-            "Rename",
-            isPresented: Binding(
-                get: { viewModel.itemBeingRenamed != nil },
-                set: { if !$0 { viewModel.itemBeingRenamed = nil } }
-            )
-        ) {
-            TextField("New name", text: $viewModel.renameDraft)
-            Button("Rename") { viewModel.commitRename() }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert(
-            "ClearDesk",
-            isPresented: Binding(
-                get: { viewModel.errorMessage != nil },
-                set: { if !$0 { viewModel.errorMessage = nil } }
-            ),
-            actions: { Button("OK", role: .cancel) {} },
-            message: { Text(viewModel.errorMessage ?? "") }
-        )
+        .formStyle(.grouped)
+        .frame(width: 440)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+enum SystemSettings {
+    static func openFullDiskAccess() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
     }
 }
