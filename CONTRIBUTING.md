@@ -23,7 +23,7 @@ swift test
 
 ## Pull Request Checklist
 - [ ] Zero third-party dependencies added.
-- [ ] All filesystem operations pass through `PathGuard`.
+- [ ] All filesystem changes pass through `PathGuard` (sweeper) or `MutationGuard` (browser).
 - [ ] No personal paths, `.env` files, or secrets anywhere in the diff.
 - [ ] `swift test` passes with zero errors.
 - [ ] UI changes follow native macOS Human Interface Guidelines (clean, minimal, no clutter).

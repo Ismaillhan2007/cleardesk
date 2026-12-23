@@ -1,6 +1,6 @@
 # ClearDesk — Agent Instructions (`AGENTS.md`)
 
-This document is the authoritative entry point for any AI coding agent or contributor working on **ClearDesk**, a native macOS app that keeps `~/Desktop` spotless while preserving instant, zero-copy access to every file and folder.
+This document is the authoritative entry point for any AI coding agent or contributor working on **ClearDesk**, a native macOS file manager for the whole Mac, with fast ranked search and a Desktop sweeper.
 
 Read the companion docs before making changes:
 - [docs/STACK_AND_PRINCIPLES.md](docs/STACK_AND_PRINCIPLES.md) — Approved stack, Apple HIG rules, and software engineering principles.
@@ -11,11 +11,15 @@ Read the companion docs before making changes:
 
 ## 1. What We Are Building
 
-ClearDesk follows **Option 1: Live Mirror + Vault**:
+ClearDesk is two things in one app:
+
+- **The browser:** a Finder-style file manager (icons, list, columns, gallery, tabs, tags, Trash, search). It works *beside* Finder and must never disable, modify, or script it.
+- **The desk sweeper**, the original feature:
+
 1. **Live Mirror (`~/Desktop`):** Watches `~/Desktop` in real time using macOS `FSEvents` with a 2-second stability debounce so unfinished downloads or newly created `untitled folder` entries are never interrupted.
 2. **Atomic Vault (`~/DesktopVault`):** Moves settled, unpinned items off `~/Desktop` into `~/DesktopVault` via same-volume APFS atomic `rename()` (< 1 ms, 0 bytes duplicated).
 3. **1-Click Undo & Restore:** Every sweep is recorded in an append-only transaction log (`0600` permissions) so sweeps can be undone and individual items can be restored to `~/Desktop` anytime.
-4. **Native Apple macOS UX:** Built in pure **SwiftUI + AppKit/QuickLookUI** following Apple's Human Interface Guidelines — translucent sidebar, unified toolbar, native Finder icons, Spacebar Quick Look, and right-click context menus. No cluttered web-style badges, no Grid/List toggles, and no redundant Trash UI.
+4. **Native Apple macOS UX:** SwiftUI for the window, sidebar, toolbar, and sheets. AppKit (`NSCollectionView`, `NSOutlineView`) for the file area, because multi-file drag, drop highlighting, and inline rename need it on macOS 14.
 
 ---
 
@@ -35,20 +39,18 @@ cleardesk/
 │   ├── SECURITY.md                  # Cybersecurity protection layers
 │   └── IMPLEMENTATION_STEPS.md      # Documented build steps & milestones
 ├── Sources/
-│   ├── ClearDeskCore/               # Pure, testable core engine (no SwiftUI)
-│   │   ├── Models/DeskItem.swift
-│   │   ├── Security/PathGuard.swift
-│   │   ├── Storage/TransactionLog.swift
-│   │   └── Engine/
-│   │       ├── FileVaultEngine.swift
-│   │       └── DesktopWatcher.swift
-│   └── ClearDeskApp/                # Native macOS SwiftUI application
-│       ├── ClearDeskApp.swift
-│       ├── ViewModels/ClearDeskViewModel.swift
-│       └── Views/
-│           ├── SidebarView.swift
-│           ├── FileGridView.swift
-│           └── QuickLookHelper.swift
+│   ├── ClearDeskCore/               # Testable core, no UI
+│   │   ├── Browse/                  # Listing, sorting, grouping, history, folder watcher
+│   │   ├── Engine/                  # FileOperations + undo (browser), FileVaultEngine (sweeper), ZIP, batch rename
+│   │   ├── Models/                  # FileItem (browser), DeskItem (sweeper)
+│   │   ├── Search/                  # FileIndex, SearchQuery filters
+│   │   ├── Security/                # MutationGuard (browser), PathGuard (sweeper)
+│   │   └── Storage/                 # Preferences, sweep transaction log
+│   └── ClearDeskApp/                # macOS app
+│       ├── Models/                  # AppServices (shared), BrowserModel (per window), DeskCenter (sweeper)
+│       ├── FileViews/               # AppKit icon grid, list/columns, menus, keyboard, rename field
+│       ├── Views/                   # SwiftUI window, sidebar, bars, inspector, sheets
+│       └── Support/                 # Quick Look, thumbnails, tags
 └── Tests/
     └── ClearDeskCoreTests/          # Unit & security boundary tests
 ```
@@ -59,15 +61,17 @@ cleardesk/
 
 1. **Zero Data Loss Above All Else:**
    - Never silently overwrite an existing file or folder. Always resolve collisions with deterministic suffixes (`Name (2).ext`).
-   - Never issue destructive deletes (`removeItem` on user data) during sweep or restore operations.
-   - Always ignore temporary/incomplete files (`.DS_Store`, `.crdownload`, `.download`, `.part`, `.tmp`, `~$*`, `.icloud` stubs).
-2. **Strict Boundary Enforcement (`PathGuard`):**
-   - Every filesystem operation MUST pass through `PathGuard` to canonicalize paths, reject `..` traversal, and refuse symlink escapes outside the authorized Desktop and Vault roots.
+   - Never hard-delete user data. The single exception is `FileOperations.deletePermanently`, which accepts only items directly inside the Trash and runs only after the user confirms.
+   - Every browser change goes through `FileOperations` and is recorded for undo.
+   - Sweeps always ignore temporary/incomplete files (`.DS_Store`, `.crdownload`, `.download`, `.part`, `.tmp`, `~$*`, `.icloud` stubs).
+2. **Strict Boundary Enforcement:**
+   - Sweeper operations MUST pass through `PathGuard`: canonicalized, no `..` traversal, no symlink escapes outside Desktop and Vault.
+   - Browser changes MUST pass through `MutationGuard`: system locations, volume roots, and the home folder's main folders can't be moved, renamed, or trashed. Reading is limited only by macOS permissions.
 3. **No Secret / `.env` Leaks:**
    - Never commit `.env`, `.env.local`, keys, tokens, or personal paths.
    - Keep `.githooks/pre-commit` enabled (`git config core.hooksPath .githooks`).
 4. **Native macOS Design Discipline:**
-   - Keep UI minimal and faithful to macOS HIG. Do not add unnecessary toggles (no Grid/List toggle, no Trash tab, no verbose debug/telemetry banners in the main window).
+   - Follow Finder's conventions for layout, shortcuts, and drag behavior, so nothing has to be relearned. Beyond those, keep the UI minimal: no debug or telemetry banners.
 5. **Architecture Separation:**
    - `ClearDeskCore` must remain UI-agnostic (`Foundation`, `CoreServices`) and 100% unit-testable in isolated temporary directories.
    - `ClearDeskApp` handles SwiftUI presentation, `NSWorkspace`, and `QuickLookUI`.

@@ -81,7 +81,7 @@ public struct SearchQuery: Equatable, Sendable {
         .app: ["app"]
     ]
 
-    func accepts(name: String, isFolder: Bool, size: Int64, modifiedAt: Date) -> Bool {
+    public func accepts(name: String, isFolder: Bool, size: Int64, modifiedAt: Date) -> Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         if let kind {
             if kind == .folder {

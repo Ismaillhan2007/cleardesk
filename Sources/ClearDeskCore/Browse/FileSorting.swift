@@ -10,7 +10,7 @@ public enum SortKey: String, Codable, Sendable, CaseIterable {
     case tags = "Tags"
 }
 
-public struct SortOrder: Codable, Hashable, Sendable {
+public struct FileSortOrder: Codable, Hashable, Sendable {
     public var key: SortKey
     public var ascending: Bool
     public var foldersFirst: Bool
@@ -60,6 +60,11 @@ public struct FileGroup: Identifiable, Hashable, Sendable {
     public let title: String
     public let items: [FileItem]
     public var id: String { title }
+
+    public init(title: String = "", items: [FileItem]) {
+        self.title = title
+        self.items = items
+    }
 }
 
 public enum FileGrouping {
@@ -70,7 +75,7 @@ public enum FileGrouping {
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> [FileGroup] {
-        guard key != .none else { return [FileGroup(title: "", items: items)] }
+        guard key != .none, !items.isEmpty else { return [FileGroup(title: "", items: items)] }
         var buckets: [String: (rank: Int, items: [FileItem])] = [:]
         for item in items {
             let (rank, title) = bucket(for: item, key: key, now: now, calendar: calendar)

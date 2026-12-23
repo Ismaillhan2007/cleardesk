@@ -24,3 +24,5 @@ jobs:
         run: swift build
       - name: Test
         run: swift test
+      - name: Package app
+        run: ./scripts/build_app.sh && plutil -lint dist/ClearDesk.app/Contents/Info.plist

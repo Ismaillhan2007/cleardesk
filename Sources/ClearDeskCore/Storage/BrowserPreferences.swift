@@ -9,10 +9,10 @@ public enum ViewMode: String, Codable, Sendable, CaseIterable {
 
 public struct FolderViewSettings: Codable, Hashable, Sendable {
     public var mode: ViewMode
-    public var sort: SortOrder
+    public var sort: FileSortOrder
     public var group: GroupKey
 
-    public init(mode: ViewMode = .icons, sort: SortOrder = SortOrder(), group: GroupKey = .none) {
+    public init(mode: ViewMode = .icons, sort: FileSortOrder = FileSortOrder(), group: GroupKey = .none) {
         self.mode = mode
         self.sort = sort
         self.group = group

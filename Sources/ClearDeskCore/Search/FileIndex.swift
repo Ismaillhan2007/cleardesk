@@ -42,6 +42,10 @@ public final class FileIndex: @unchecked Sendable {
 
     public var count: Int { locked { total } }
 
+    public func covers(_ folder: URL) -> Bool {
+        locked { buckets[folder.standardizedFileURL.path] != nil }
+    }
+
     /// Walks a folder tree, making results searchable as it goes.
     public func add(root: URL, isCancelled: () -> Bool = { Task.isCancelled }) {
         var pending = [root.standardizedFileURL]

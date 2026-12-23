@@ -39,6 +39,12 @@ public struct PartialOperationError: Error, LocalizedError, Sendable {
     public let failedItem: String
     public let reason: String
 
+    public init(completed: OperationBatch, failedItem: String, reason: String) {
+        self.completed = completed
+        self.failedItem = failedItem
+        self.reason = reason
+    }
+
     public var errorDescription: String? {
         completed.changes.isEmpty ? reason : "\(reason)\n\nItems before “\(failedItem)” were finished and can be undone."
     }

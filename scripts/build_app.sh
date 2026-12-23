@@ -48,9 +48,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>
@@ -58,7 +58,31 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>ClearDesk watches your Desktop and moves settled items into your local Vault when you sweep.</string>
+    <string>ClearDesk shows your Desktop and moves items into your local Vault when you sweep.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>ClearDesk shows, searches, and organizes the files in your Documents folder.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>ClearDesk shows, searches, and organizes the files in your Downloads folder.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>ClearDesk shows and organizes files on drives you connect.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>ClearDesk shows and organizes files on servers you connect to.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Folder</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.folder</string>
+                <string>public.volume</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 EOF

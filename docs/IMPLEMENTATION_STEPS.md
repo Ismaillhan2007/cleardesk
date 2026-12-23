@@ -32,4 +32,47 @@ This document tracks the step-by-step engineering plan for **ClearDesk** so any 
 - [ ] Bundle as a signed `.app` with Hardened Runtime and custom macOS AppIcon.
 - [ ] Optional Launch-at-Login (`SMAppService`) toggle.
 - [ ] Optional dated sweep groupings (e.g., *Today*, *This Week*) inside Vault.
-- [ ] Keyboard shortcuts (`⌘⇧S` global hotkey to sweep Desktop, `⌘Z` to undo last sweep).
+- [x] `⌘Z` undoes the last sweep.
+- [ ] Global hotkey to sweep the Desktop.
+
+## Phase 6: Whole-Mac File Manager (2.0)
+
+### Where 1.0 stood
+A review of the eight earlier commits, `d28a179` to `ff71e1b`:
+
+| Commit | Added | In 2.0 |
+| :--- | :--- | :--- |
+| `d28a179` | Sweep engine, `PathGuard`, undo log, first UI | Engine kept, UI replaced |
+| `5b373e8`, `9e7dba0` | App icon, `.app` and `.dmg` scripts | Kept, plus new permissions |
+| `67487ee` | Ranked search in Desktop and Vault | Same ranking, now for the whole Mac |
+| `d5b33e7` | License, security policy, contributing guide | Updated |
+| `8c41e0d`, `30b6fd1`, `ff71e1b` | Moving, folder navigation, multi-select, rename | Rebuilt for any folder |
+
+What held it back: `PathGuard` limited every action to Desktop and Vault, SwiftUI drags carried text that other apps couldn't accept, and only some actions could be undone.
+
+### Decisions
+- **Two guards, not one looser guard.** Sweeps run unattended, so they keep the strict `PathGuard`. The browser gets `MutationGuard`.
+- **AppKit file views.** SwiftUI on macOS 14 can't drag several files at once.
+- **Finder is untouched.** ClearDesk registers as an *alternate* folder viewer only.
+- **In-memory index.** One bucket per folder, so a change re-reads only that folder. Searching 303,000 files took 0.04 to 0.3 seconds for name queries on a 4-core Linux machine.
+
+### Steps
+- [x] Core: guard, listing, sorting, history, operations with undo and redo, batch rename, ZIP, search index and filters, preferences.
+- [x] Fixed in the sweeper: a failed undo no longer loses its log entry, moves that finish before a failure can be undone, and an edited log file can't move files outside Desktop and Vault.
+- [x] App: four views, tabs, sidebar, path and status bars, inspector, menus, shortcuts, Trash, tags, drives, servers.
+- [x] Docs: user guide, updated security model and agent rules.
+- [x] Core tests pass (43, run on Linux with Swift 6.0.3).
+- [x] App code type-checked on Linux against hand-written stand-ins for Apple's frameworks.
+- [ ] **Build and run on a Mac.** Not done yet; use the checklist below.
+- [ ] Publish a 2.0.0 release.
+
+### Mac checklist
+1. `swift build && swift test`
+2. `./scripts/build_app.sh && open dist/ClearDesk.app`
+3. In a scratch folder: create, rename, drag several files into a folder, `⌘Z`, `⇧⌘Z`.
+4. Repeat in all four views. Drag files to and from Finder.
+5. Change only the letter case of a name (`notes` → `Notes`).
+6. Move an item to the Trash, put it back, then delete one from the Trash.
+7. Search This Mac and one folder, and try `kind:pdf`.
+8. Sweep the Desktop and undo it.
+9. Compress two files, then expand the ZIP.

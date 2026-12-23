@@ -33,6 +33,15 @@ Even though **ClearDesk** is a personal-use macOS app, it manages sensitive pers
   - Symlinks are **never followed recursively**; a symlink on Desktop is treated strictly as the link entry itself (or refused if it attempts boundary escape).
   - Control characters, null bytes (`\0`), and path separators inside item names are rejected.
 
+### Layer 1b: Protected Locations (`MutationGuard`)
+- **Threat:** The browser can open any folder, so a slip or a disguised symlink could damage macOS or the user's main folders.
+- **Control:**
+  - `/System`, `/usr` (except `/usr/local`), `/bin`, `/sbin`, `/dev`, and `/etc` can't be changed at all.
+  - Volume roots, `/Applications`, `/Users`, `/Library`, and home folders such as `Documents` can be written into but never moved, renamed, or trashed themselves.
+  - Symlinks in the parent path are resolved first, and comparison ignores case.
+  - `deletePermanently` accepts only direct children of the Trash and rejects the whole request if any item isn't one.
+  - System tools (`ditto`, `mdfind`) run with argument arrays, never through a shell, and Spotlight text is escaped.
+
 ### Layer 2: Atomic Operations & Zero-Overwrite Invariant
 - **Threat:** Partial moves, race conditions, or filename collisions causing silent data loss.
 - **Control:**
@@ -44,17 +53,17 @@ Even though **ClearDesk** is a personal-use macOS app, it manages sensitive pers
 - **Threat:** Other local user accounts or unprivileged processes reading ClearDesk's vault metadata or transaction history.
 - **Control:**
   - `~/DesktopVault` and ClearDesk's internal state directory (`~/Library/Application Support/ClearDesk`) are created with `0700` (owner read/write/execute only).
-  - The transaction log (`transactions.jsonl`) and pinned-items config (`state.json`) are written atomically with `0600` (owner read/write only).
+  - The transaction log (`transactions.jsonl`), pinned-items config (`state.json`), and browser settings (`browser.json`) are written atomically with `0600` (owner read/write only).
 
 ### Layer 4: Zero Network & Zero Supply-Chain Surface
 - **Threat:** Exfiltration of private filenames/documents or compromised third-party dependencies.
 - **Control:**
-  - **No outbound network requests**—ClearDesk never phones home, never collects analytics, and never imports network SDKs.
+  - **No outbound network requests** (Connect to Server hands the address to macOS)—ClearDesk never phones home, never collects analytics, and never imports network SDKs.
   - **Zero third-party packages** in `Package.swift`.
 
 ### Layer 5: macOS OS-Level Protections (Distribution Readiness)
 - When packaged as a `.app` bundle for daily use:
   - Enable **Hardened Runtime** (prevents dylib injection and memory tampering).
   - Rely on macOS **TCC (Transparency, Consent, and Control)** so the OS explicitly prompts the user to grant `Desktop Folder` access.
-  - Never request Full Disk Access unless strictly required; operate with least privilege on `~/Desktop` and `~/DesktopVault` only.
+  - Full Disk Access is optional. Without it, ClearDesk works except for the Trash and other folders macOS protects.
   - Treat macOS bundles (`.app`, `.pages`, `.key`, `.rtfd`) as atomic packages—never reach inside and split their contents.

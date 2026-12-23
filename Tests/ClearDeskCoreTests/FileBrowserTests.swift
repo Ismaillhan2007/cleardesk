@@ -325,9 +325,9 @@ struct BrowsingTests {
             FileItem(url: URL(fileURLWithPath: "/x/\(name)"), isDirectory: folder, byteSize: size)
         }
         let items = [item("file10", size: 5), item("file2", size: 5), item("zoo", folder: true), item("big", size: 9)]
-        #expect(SortOrder().sorted(items).map(\.name) == ["zoo", "big", "file2", "file10"])
-        #expect(SortOrder(key: .size, ascending: false).sorted(items).map(\.name) == ["zoo", "big", "file2", "file10"])
-        #expect(SortOrder(key: .name, ascending: false, foldersFirst: false).sorted(items).map(\.name) == ["zoo", "file10", "file2", "big"])
+        #expect(FileSortOrder().sorted(items).map(\.name) == ["zoo", "big", "file2", "file10"])
+        #expect(FileSortOrder(key: .size, ascending: false).sorted(items).map(\.name) == ["zoo", "big", "file2", "file10"])
+        #expect(FileSortOrder(key: .name, ascending: false, foldersFirst: false).sorted(items).map(\.name) == ["zoo", "file10", "file2", "big"])
     }
 
     @Test("Date groups come out newest first")

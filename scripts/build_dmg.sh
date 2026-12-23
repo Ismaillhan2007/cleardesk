@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
-VERSION="${1:-1.0.0}"
+VERSION="${1:-2.0.0}"
 APP_BUNDLE="$DIST_DIR/ClearDesk.app"
 DMG_STAGING="$DIST_DIR/dmg-staging"
 DMG_PATH="$DIST_DIR/ClearDesk-${VERSION}.dmg"
