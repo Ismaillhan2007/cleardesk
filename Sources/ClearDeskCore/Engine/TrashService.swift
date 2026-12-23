@@ -30,7 +30,7 @@ public struct FolderTrash: TrashService {
 
     public func trash(_ url: URL) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let target = UniqueName.available(for: url.lastPathComponent, in: folder)
+        let target = UniqueName.available(for: url.lastPathComponent, in: folder, isDirectory: UniqueName.isRealDirectory(url))
         try FileManager.default.moveItem(at: url, to: target)
         return target
     }

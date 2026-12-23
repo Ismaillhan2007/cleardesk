@@ -7,6 +7,12 @@ public enum UniqueName {
             || FileManager.default.fileExists(atPath: url.path)
     }
 
+    /// True for folders themselves, not for links to them.
+    public static func isRealDirectory(_ url: URL) -> Bool {
+        let type = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+        return type == .typeDirectory
+    }
+
     public static func split(_ name: String, isDirectory: Bool = false) -> (stem: String, ext: String) {
         let nsName = name as NSString
         let ext = nsName.pathExtension

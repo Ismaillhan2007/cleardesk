@@ -64,7 +64,7 @@ public struct MutationGuard: Sendable {
         // A home reached through a link (e.g. relocated Documents) must protect the link target too.
         anchoredPaths = anchors
         sealedPrefixes = ["/system", "/bin", "/sbin", "/usr", "/dev", "/etc", "/private/etc", "/private/var/db", "/var/db"]
-        sealedExceptions = ["/usr/local", "/system/volumes/data"]
+        sealedExceptions = ["/usr/local"]
     }
 
     /// Symlinks in the *parent* are resolved; the item itself is not, because operations act on the link, not its target.
@@ -73,8 +73,15 @@ public struct MutationGuard: Sendable {
         guard standardized.path != "/" else { return "/" }
         let parent = standardized.deletingLastPathComponent().resolvingSymlinksInPath().path
         let joined = parent == "/" ? "/" + standardized.lastPathComponent : parent + "/" + standardized.lastPathComponent
-        // Default macOS volumes ignore case, so compare that way everywhere: it can only over-protect.
-        return joined.lowercased()
+        return comparable(joined)
+    }
+
+    /// One spelling per location. Default macOS volumes ignore case, so compare that way everywhere: it can only
+    /// over-protect. `/System/Volumes/Data/Users` and `/Users` are the same folder, so the longer form is shortened.
+    static func comparable(_ path: String) -> String {
+        let lowered = path.lowercased()
+        let dataVolume = "/system/volumes/data"
+        return lowered.hasPrefix(dataVolume + "/") ? String(lowered.dropFirst(dataVolume.count)) : lowered
     }
 
     private func isSealed(_ path: String) -> Bool {
@@ -104,7 +111,7 @@ public struct MutationGuard: Sendable {
         guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw FileOperationError.notAFolder(folder.lastPathComponent)
         }
-        guard !isSealed(resolved.path.lowercased()) else {
+        guard !isSealed(Self.comparable(resolved.path)) else {
             throw FileOperationError.protectedLocation(folder.lastPathComponent)
         }
     }

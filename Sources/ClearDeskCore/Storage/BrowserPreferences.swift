@@ -30,9 +30,32 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
     public var showInspector = false
     public var iconSize: Double = 64
     /// Trash path → original path, for “Put Back”.
-    public var trashOrigins: [String: String] = [:]
+    public private(set) var trashOrigins: [String: String] = [:]
+    /// Trash path → file number, so a different item that later gets the same name isn't mistaken for this one.
+    private var trashFileNumbers: [String: UInt64] = [:]
 
     public init() {}
+
+    public mutating func rememberTrashed(_ inTrash: URL, from original: URL) {
+        trashOrigins[inTrash.path] = original.path
+        trashFileNumbers[inTrash.path] = Self.fileNumber(inTrash)
+    }
+
+    public mutating func forgetTrashed(_ inTrash: URL) {
+        trashOrigins[inTrash.path] = nil
+        trashFileNumbers[inTrash.path] = nil
+    }
+
+    /// Where to put this item back, or nil if ClearDesk didn't trash it.
+    public func trashOrigin(of inTrash: URL) -> URL? {
+        guard let origin = trashOrigins[inTrash.path] else { return nil }
+        if let known = trashFileNumbers[inTrash.path], known != Self.fileNumber(inTrash) { return nil }
+        return URL(fileURLWithPath: origin)
+    }
+
+    private static func fileNumber(_ url: URL) -> UInt64? {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? NSNumber)?.uint64Value
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -46,6 +69,7 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
         showInspector = (try? c.decodeIfPresent(Bool.self, forKey: .showInspector)) ?? base.showInspector
         iconSize = (try? c.decodeIfPresent(Double.self, forKey: .iconSize)) ?? base.iconSize
         trashOrigins = (try? c.decodeIfPresent([String: String].self, forKey: .trashOrigins)) ?? [:]
+        trashFileNumbers = (try? c.decodeIfPresent([String: UInt64].self, forKey: .trashFileNumbers)) ?? [:]
     }
 }
 

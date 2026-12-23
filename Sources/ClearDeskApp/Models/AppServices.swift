@@ -41,6 +41,8 @@ final class AppServices {
     private(set) var redoTitle: String?
     private(set) var transfers: [Transfer] = []
     private(set) var isIndexing = false
+    /// Background work still changing files. Undo waits for it, so the two never move the same items at once.
+    @ObservationIgnored private var runningOperations = 0
     /// Bumped after every change on disk that we made, so windows refresh without waiting for FSEvents.
     private(set) var revision = 0
     var toast: String?
@@ -99,9 +101,11 @@ final class AppServices {
 
     /// Work that may take a while. Runs off the main thread; `then` is called with the result.
     func perform(_ work: @escaping () throws -> OperationBatch, then: ((OperationBatch) -> Void)? = nil) {
+        runningOperations += 1
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try work() }
             DispatchQueue.main.async {
+                self.runningOperations -= 1
                 switch result {
                 case .success(let batch):
                     self.finish(batch)
@@ -123,6 +127,7 @@ final class AppServices {
             cancel: flag
         )
         transfers.append(transfer)
+        runningOperations += 1
         let prompt = ConflictPrompt()
         let operations = self.operations
         DispatchQueue.global(qos: .userInitiated).async {
@@ -142,6 +147,7 @@ final class AppServices {
             }
             DispatchQueue.main.async {
                 self.transfers.removeAll { $0.id == transfer.id }
+                self.runningOperations -= 1
                 switch result {
                 case .success(let batch):
                     self.finish(batch)
@@ -174,15 +180,24 @@ final class AppServices {
     func redo() { reverse { try history.redo() } }
 
     private func reverse(_ step: () throws -> OperationBatch?) {
+        guard runningOperations == 0 else {
+            showToast("Wait for the current file operation to finish, or stop it, then try again")
+            return
+        }
         do {
             guard let batch = try step() else { return }
+            noteChanges(batch)
             // If this was a sweep, its saved log entry is now out of date.
             let from = batch.changes.compactMap { change -> URL? in
                 if case .moved(let from, _) = change { return from }
                 return nil
             }
             try desk.engine?.forgetLastSweep(ifMovedTo: from)
-            noteChanges(batch)
+            desk.refresh()
+        } catch let error as PartialOperationError {
+            // The history already kept both halves, so don't record them again.
+            noteChanges(error.completed)
+            errorMessage = error.localizedDescription
         } catch {
             fail(error)
         }
@@ -205,8 +220,8 @@ final class AppServices {
     private func noteChanges(_ batch: OperationBatch?) {
         for change in batch?.changes ?? [] {
             switch change {
-            case .trashed(let original, let inTrash): preferences.trashOrigins[inTrash.path] = original.path
-            case .moved(let from, _): if preferences.trashOrigins[from.path] != nil { preferences.trashOrigins[from.path] = nil }
+            case .trashed(let original, let inTrash): preferences.rememberTrashed(inTrash, from: original)
+            case .moved(let from, _): if preferences.trashOrigins[from.path] != nil { preferences.forgetTrashed(from) }
             case .created: break
             }
         }
@@ -219,8 +234,7 @@ final class AppServices {
     // MARK: Trash
 
     func putBack(_ urls: [URL]) {
-        let origins = preferences.trashOrigins
-        let known = urls.filter { origins[$0.path] != nil }
+        let known = urls.compactMap { url in preferences.trashOrigin(of: url).map { (url: url, origin: $0) } }
         guard !known.isEmpty else {
             errorMessage = "ClearDesk can only put back items that it moved to the Trash. Drag this item to the folder you want instead."
             return
@@ -228,10 +242,9 @@ final class AppServices {
         let operations = self.operations
         perform({
             var changes: [FileChange] = []
-            for url in known {
-                guard let origin = origins[url.path] else { continue }
+            for (url, origin) in known {
                 do {
-                    changes.append(.moved(from: url, to: try operations.putBack(url, at: URL(fileURLWithPath: origin))))
+                    changes.append(.moved(from: url, to: try operations.putBack(url, at: origin)))
                 } catch {
                     throw PartialOperationError(
                         completed: OperationBatch(title: "Put Back", changes: changes),
@@ -258,6 +271,12 @@ final class AppServices {
         let operations = self.operations
         let trash = trashFolder
         perform({
+            // Also runs if the delete stops part-way: whatever is gone no longer has a place to go back to.
+            defer {
+                DispatchQueue.main.async {
+                    for url in urls where !UniqueName.isTaken(url) { self.preferences.forgetTrashed(url) }
+                }
+            }
             try operations.deletePermanently(urls, fromTrash: trash)
             return OperationBatch(title: "Delete", changes: [])
         })

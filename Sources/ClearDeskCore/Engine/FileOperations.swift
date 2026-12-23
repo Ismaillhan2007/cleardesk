@@ -38,15 +38,18 @@ public struct PartialOperationError: Error, LocalizedError, Sendable {
     public let completed: OperationBatch
     public let failedItem: String
     public let reason: String
+    /// Only set by undo: the changes still waiting to be reversed, in their original order.
+    public let remaining: [FileChange]
 
-    public init(completed: OperationBatch, failedItem: String, reason: String) {
+    public init(completed: OperationBatch, failedItem: String, reason: String, remaining: [FileChange] = []) {
         self.completed = completed
         self.failedItem = failedItem
         self.reason = reason
+        self.remaining = remaining
     }
 
     public var errorDescription: String? {
-        completed.changes.isEmpty ? reason : "\(reason)\n\nItems before “\(failedItem)” were finished and can be undone."
+        completed.changes.isEmpty || !remaining.isEmpty ? reason : "\(reason)\n\nItems before “\(failedItem)” were finished and can be undone."
     }
 }
 
@@ -241,9 +244,7 @@ public final class FileOperations: Sendable {
                         try fileManager.copyItem(at: source, to: target)
                     }
                 } catch {
-                    if case .trashed(let original, let inTrash)? = displaced, !UniqueName.isTaken(original) {
-                        try fileManager.moveItem(at: inTrash, to: original)
-                    }
+                    changes += recover(from: error, kind: kind, target: target, displaced: displaced)
                     throw error
                 }
                 if let displaced { changes.append(displaced) }
@@ -292,7 +293,7 @@ public final class FileOperations: Sendable {
     /// Reverses a batch, newest change first. The returned batch reverses *that*, which is what redo uses.
     public func undo(_ batch: OperationBatch) throws -> OperationBatch {
         var inverse: [FileChange] = []
-        for change in batch.changes.reversed() {
+        for (index, change) in batch.changes.enumerated().reversed() {
             do {
                 switch change {
                 case .moved(let from, let to):
@@ -311,7 +312,12 @@ public final class FileOperations: Sendable {
                 case .created(let url): item = url
                 case .trashed(let original, _): item = original
                 }
-                throw partial(batch.title, inverse, item, error)
+                throw PartialOperationError(
+                    completed: OperationBatch(title: batch.title, changes: inverse),
+                    failedItem: item.lastPathComponent,
+                    reason: error.localizedDescription,
+                    remaining: Array(batch.changes[...index])
+                )
             }
         }
         return OperationBatch(title: batch.title, changes: inverse)
@@ -350,6 +356,19 @@ public final class FileOperations: Sendable {
         return OperationBatch(title: title, changes: changes)
     }
 
+    /// Cleans up after a move or copy that failed part-way. Returns whatever couldn't be put right, so it stays undoable.
+    private func recover(from error: any Error, kind: TransferKind, target: URL, displaced: FileChange?) -> [FileChange] {
+        // The name was free a moment ago, so what's there is our unfinished item, unless someone else just took the name.
+        let isOurs = (error as? CocoaError)?.code != .fileWriteFileExists
+        // After a failed move between volumes the target may hold the only full copy, so that one is left in place.
+        if kind == .copy, isOurs, UniqueName.isTaken(target) { _ = try? trashService.trash(target) }
+
+        let leftover: [FileChange] = isOurs && UniqueName.isTaken(target) ? [.created(target)] : []
+        guard let displaced, case .trashed(let original, let inTrash) = displaced else { return leftover }
+        if !UniqueName.isTaken(original), (try? fileManager.moveItem(at: inTrash, to: original)) != nil { return [] }
+        return [displaced] + leftover
+    }
+
     private func partial(_ title: String, _ changes: [FileChange], _ url: URL, _ error: any Error) -> PartialOperationError {
         PartialOperationError(
             completed: OperationBatch(title: title, changes: changes),
@@ -366,16 +385,13 @@ public final class FileOperations: Sendable {
     private func requireNotInside(_ source: URL, _ destination: URL) throws {
         guard isRealDirectory(source) else { return }
         let sourcePath = MutationGuard.canonicalPath(source)
-        let destinationPath = destination.resolvingSymlinksInPath().path.lowercased()
+        let destinationPath = MutationGuard.comparable(destination.resolvingSymlinksInPath().path)
         if destinationPath == sourcePath || destinationPath.hasPrefix(sourcePath + "/") {
             throw FileOperationError.intoItself(source.lastPathComponent)
         }
     }
 
-    private func isRealDirectory(_ url: URL) -> Bool {
-        let type = (try? fileManager.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
-        return type == .typeDirectory
-    }
+    private func isRealDirectory(_ url: URL) -> Bool { UniqueName.isRealDirectory(url) }
 
     private func isSameItem(_ a: URL, _ b: URL) -> Bool {
         guard let left = try? fileManager.attributesOfItem(atPath: a.path),

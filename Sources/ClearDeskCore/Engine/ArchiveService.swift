@@ -48,7 +48,8 @@ public struct ArchiveService: Sendable {
             let bundle = work.appendingPathComponent("items")
             try manager.createDirectory(at: bundle, withIntermediateDirectories: false)
             for url in urls {
-                try manager.copyItem(at: url, to: UniqueName.available(for: url.lastPathComponent, in: bundle))
+                let isFolder = UniqueName.isRealDirectory(url)
+                try manager.copyItem(at: url, to: UniqueName.available(for: url.lastPathComponent, in: bundle, isDirectory: isFolder))
             }
             _ = try run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", bundle.path, draft.path])
         }
@@ -72,7 +73,7 @@ public struct ArchiveService: Sendable {
             .filter { $0.lastPathComponent != "__MACOSX" }
         let source = contents.count == 1 ? contents[0] : out
         let name = contents.count == 1 ? contents[0].lastPathComponent : archive.deletingPathExtension().lastPathComponent
-        let target = UniqueName.available(for: name, in: folder)
+        let target = UniqueName.available(for: name, in: folder, isDirectory: UniqueName.isRealDirectory(source))
         try manager.moveItem(at: source, to: target)
         return OperationBatch(title: "Expand", changes: [.created(target)])
     }
