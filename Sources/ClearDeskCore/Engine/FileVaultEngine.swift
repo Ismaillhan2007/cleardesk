@@ -7,14 +7,17 @@ public final class FileVaultEngine: @unchecked Sendable {
     public let pathGuard: PathGuard
     private let transactionLog: TransactionLog
     private let fileManager: FileManager
+    private let trash: any TrashService
 
     public init(
         desktopURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop"),
         vaultURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("DesktopVault"),
         stateURL: URL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/ClearDesk"),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        trash: any TrashService = DefaultTrash.make()
     ) throws {
+        self.trash = trash
         self.desktopURL = desktopURL.standardizedFileURL
         self.vaultURL = vaultURL.standardizedFileURL
         self.fileManager = fileManager
@@ -151,21 +154,15 @@ public final class FileVaultEngine: @unchecked Sendable {
             settlingNames: settlingNames
         ).filter { !$0.isPinned && !$0.isSettling }
 
-        var records: [MoveRecord] = []
-        for item in candidates {
-            do {
-                let record = try moveFile(item.url, from: desktopURL, to: vaultURL)
-                records.append(record)
-            } catch PathGuardError.symlinkEscapeDetected, PathGuardError.ignoredTransientFile {
-                continue
+        return try loggingBatch { records in
+            for item in candidates {
+                do {
+                    records.append(try moveFile(item.url, from: desktopURL, to: vaultURL))
+                } catch PathGuardError.symlinkEscapeDetected, PathGuardError.ignoredTransientFile {
+                    continue
+                }
             }
         }
-
-        let batch = SweepBatch(moves: records)
-        if !records.isEmpty {
-            try transactionLog.appendBatch(batch)
-        }
-        return batch
     }
 
     @discardableResult
@@ -229,26 +226,21 @@ public final class FileVaultEngine: @unchecked Sendable {
             throw PathGuardError.sourceDoesNotExist(standardized.path)
         }
         _ = try pathGuard.validateContainedInAuthorizedRoots(standardized, fileManager: fileManager)
-        try fileManager.trashItem(at: standardized, resultingItemURL: nil)
+        _ = try trash.trash(standardized)
     }
 
     /// Moves multiple files/folders into a target folder atomically and logs a batch for 1-click Undo.
     @discardableResult
     public func moveItems(_ sourceURLs: [URL], intoFolder destinationFolderURL: URL) throws -> SweepBatch {
-        var records: [MoveRecord] = []
-        for url in sourceURLs {
-            do {
-                let record = try moveItem(url, intoFolder: destinationFolderURL)
-                records.append(record)
-            } catch PathGuardError.invalidDestination, PathGuardError.ignoredTransientFile {
-                continue
+        try loggingBatch { records in
+            for url in sourceURLs {
+                do {
+                    records.append(try moveItem(url, intoFolder: destinationFolderURL))
+                } catch PathGuardError.invalidDestination, PathGuardError.ignoredTransientFile {
+                    continue
+                }
             }
         }
-        let batch = SweepBatch(moves: records)
-        if !records.isEmpty {
-            try transactionLog.appendBatch(batch)
-        }
-        return batch
     }
 
     /// Safely moves multiple items inside Desktop or Vault to the native macOS Trash.
@@ -265,16 +257,11 @@ public final class FileVaultEngine: @unchecked Sendable {
     /// Moves multiple Desktop items into Vault as a single undoable batch.
     @discardableResult
     public func moveItemsToVault(_ itemURLs: [URL]) throws -> SweepBatch {
-        var records: [MoveRecord] = []
-        for url in itemURLs {
-            let record = try moveFile(url, from: desktopURL, to: vaultURL)
-            records.append(record)
+        try loggingBatch { records in
+            for url in itemURLs {
+                records.append(try moveFile(url, from: desktopURL, to: vaultURL))
+            }
         }
-        let batch = SweepBatch(moves: records)
-        if !records.isEmpty {
-            try transactionLog.appendBatch(batch)
-        }
-        return batch
     }
 
     /// Restores multiple Vault items back to Desktop.
@@ -339,30 +326,67 @@ public final class FileVaultEngine: @unchecked Sendable {
     }
 
     /// Reverses the most recent sweep or batch move back to its original folder using collision-safe naming.
+    ///
+    /// The log entry is only dropped once its items are back. If one item fails, it and the rest stay logged for a retry.
     @discardableResult
     public func undoLastSweep() throws -> Int {
-        guard let batch = try transactionLog.popLastBatch() else {
+        guard let batch = transactionLog.peekLastBatch() else {
             return 0
         }
 
+        var remaining = batch.moves
         var restoredCount = 0
-        for record in batch.moves.reversed() {
-            let currentURL = URL(fileURLWithPath: record.destinationPath)
-            guard fileManager.fileExists(atPath: currentURL.path) else { continue }
-            let originalURL = URL(fileURLWithPath: record.sourcePath)
-            let originalParent = originalURL.deletingLastPathComponent()
-            let originalName = originalURL.lastPathComponent
-
-            let safeTarget = try pathGuard.safeDestinationURL(
-                forName: originalName,
-                in: originalParent,
-                fileManager: fileManager
-            )
-            _ = try pathGuard.validateContainedInAuthorizedRoots(currentURL, fileManager: fileManager)
-            try fileManager.moveItem(at: currentURL, to: safeTarget)
-            restoredCount += 1
+        do {
+            while let record = remaining.last {
+                if try restore(record) { restoredCount += 1 }
+                remaining.removeLast()
+            }
+        } catch {
+            try transactionLog.replaceLastBatch(with: SweepBatch(id: batch.id, timestamp: batch.timestamp, moves: remaining))
+            throw error
         }
+        _ = try transactionLog.popLastBatch()
         return restoredCount
+    }
+
+    /// Drops the newest log entry after the same moves were already undone elsewhere (the browser's ⌘Z).
+    public func forgetLastSweep(ifMovedTo destinations: [URL]) throws {
+        guard let batch = transactionLog.peekLastBatch(),
+              Set(batch.moves.map(\.destinationPath)) == Set(destinations.map(\.path)) else { return }
+        _ = try transactionLog.popLastBatch()
+    }
+
+    private func restore(_ record: MoveRecord) throws -> Bool {
+        let currentURL = URL(fileURLWithPath: record.destinationPath)
+        guard fileManager.fileExists(atPath: currentURL.path) else { return false }
+        let originalURL = URL(fileURLWithPath: record.sourcePath)
+        let originalParent = originalURL.deletingLastPathComponent()
+
+        // The log is a file on disk, so neither end of a record is trusted until it passes PathGuard.
+        _ = try pathGuard.validateContainedInAuthorizedRoots(currentURL, fileManager: fileManager)
+        _ = try pathGuard.validateContainedInAuthorizedRoots(originalURL, fileManager: fileManager)
+        try fileManager.createDirectory(at: originalParent, withIntermediateDirectories: true)
+        let safeTarget = try pathGuard.safeDestinationURL(
+            forName: originalURL.lastPathComponent,
+            in: originalParent,
+            fileManager: fileManager
+        )
+        try fileManager.moveItem(at: currentURL, to: safeTarget)
+        return true
+    }
+
+    /// Runs a multi-item move and logs whatever succeeded, even if a later item throws.
+    private func loggingBatch(_ body: (inout [MoveRecord]) throws -> Void) throws -> SweepBatch {
+        var records: [MoveRecord] = []
+        do {
+            try body(&records)
+        } catch {
+            try transactionLog.appendBatch(SweepBatch(moves: records))
+            throw error
+        }
+        let batch = SweepBatch(moves: records)
+        try transactionLog.appendBatch(batch)
+        return batch
     }
 
     // MARK: - Private
